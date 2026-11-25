@@ -1,0 +1,44 @@
+#include "panel_model.h"
+#include "panel_transport.h"
+#include <cassert>
+#include <iostream>
+int main() {
+ using namespace xpanel;
+ TransportGate gate;uint32_t ticket=0,generation=0,other=0,otherGeneration=0;
+ assert(gate.begin(ticket,generation));assert(!gate.begin(other,otherGeneration));
+ assert(!gate.finish(ticket+1,generation)&&gate.busy());
+ gate.invalidate();assert(!gate.finish(ticket,generation)&&!gate.busy());
+ assert(gate.begin(other,otherGeneration));assert(!gate.finish(ticket,generation)&&gate.busy());
+ assert(gate.finish(other,otherGeneration)&&!gate.busy());assert(!gate.finish(other,otherGeneration));
+ assert(queuedActionFresh(5000,1000,2,2,true));assert(!queuedActionFresh(12000,1000,2,2,true));
+ assert(!queuedActionFresh(2000,1000,1,2,true));assert(!queuedActionFresh(2000,1000,2,2,false));
+ assert(queuedActionFresh(20,UINT32_MAX-20,2,2,true));
+ CellCache cell;assert(cell.update("Connected",1,2,3,2));
+ for(int i=0;i<100;i++)assert(!cell.update("Connected",1,2,3,2));
+ assert(cell.update("WAIT",1,2,3,2));assert(cell.update("WAIT",4,2,3,2));
+ cell.invalidate();assert(cell.update("WAIT",4,2,3,2));
+ assert(!canOpenDiscovery(false,false));assert(!canOpenDiscovery(false,true));assert(!canOpenDiscovery(true,false));assert(canOpenDiscovery(true,true));
+ assert(validProfile("radio")&&validProfile("team")&&validProfile("alerts"));
+ assert(!validProfile("admin")&&!validProfile(nullptr));
+ assert(canAct(true,true,true,16000,1000));
+ assert(!canAct(true,true,true,16001,1000));
+ assert(!canAct(false,true,true,1,1));
+ assert(!canAct(true,false,true,1,1));
+ assert(!canAct(true,true,false,1,1));
+ assert(canAct(true,true,true,20,UINT32_MAX-20));
+ for(size_t i=0;i<4;i++) {
+   const auto r=buttonRect(i); assert(r.contains(r.x,r.y)); assert(!r.contains(r.x+r.w,r.y));
+   assert(r.x>=0&&r.x+r.w<=320&&r.y>=50&&r.y+r.h<=216);
+   for(size_t j=i+1;j<4;j++) { const auto q=buttonRect(j); assert(!r.contains(q.x,q.y)); }
+ }
+ assert(tabRect(2).contains(319,49)&&!tabRect(2).contains(320,49));
+ Calibration cal;
+ const Point raw[3]={{3500,500},{400,850},{1900,3450}};
+ const Point screen[3]={{24,66},{294,66},{160,205}};
+ assert(cal.solve(raw,screen));
+ for(int i=0;i<3;i++) { auto mapped=cal.map(raw[i]); assert(fabs(mapped.x-screen[i].x)<0.001); assert(fabs(mapped.y-screen[i].y)<0.001); }
+ const Point degenerate[3]={{1,1},{2,2},{3,3}}; assert(!cal.solve(degenerate,screen));
+ assert(validActionId("send:check-in")&&validActionId("panel.profile"));
+ assert(!validActionId("")&&!validActionId("../escape")&&!validActionId("send\nother")&&!validActionId(nullptr));
+ std::cout << "PASS: calibration, hit regions, freshness/wraparound, profile and action guards\n";
+}

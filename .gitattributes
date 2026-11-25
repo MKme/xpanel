@@ -1,0 +1,13 @@
+* text=auto eol=lf
+*.bin binary
+*.zip binary
+*.png binary
+*.pdf binary
+
+# Preserve the exact firmware fingerprint inputs across checkouts/platforms.
+/platformio.ini -text
+/firmware/partitions.csv -text
+/firmware/scripts/build_identity.py -text
+/firmware/src/** -text
+/firmware/include/** -text
+/firmware/lib/** -text

@@ -1,0 +1,29 @@
+{
+  "project": "Espressif esptool-legacy-flasher-stub",
+  "version": "v1.11.1",
+  "license": "GPL-2.0-or-later",
+  "releaseUrl": "https://github.com/espressif/esptool-legacy-flasher-stub/releases/tag/v1.11.1",
+  "archiveUrl": "https://codeload.github.com/espressif/esptool-legacy-flasher-stub/zip/refs/tags/v1.11.1",
+  "archiveSha256": "8204880d9ca81967b076c2c536f8ad311305db6adf22ba980227a4ce39cefbdc",
+  "archiveCommit": "1ec06fd3b6dc85254c425aa93be694eb1c06b0ed",
+  "purpose": "Corresponding source for existing ESP32 stub1 JSON packaged with local esptool4.11.0",
+  "sourceInspection": {
+    "requiredBuildInputsPresent": [
+      "LICENSE",
+      "flasher_stub/Makefile",
+      "flasher_stub/stub_flasher.c",
+      "flasher_stub/stub_commands.c",
+      "flasher_stub/stub_write_flash.c",
+      "flasher_stub/stub_io.c",
+      "flasher_stub/slip.c",
+      "flasher_stub/wrap_stub.py",
+      "flasher_stub/ld/stub_32.ld",
+      "flasher_stub/ld/rom_32.ld"
+    ],
+    "gitSubmodules": false,
+    "archivePreservedUnmodified": true,
+    "noWorkflowFilesExtractedOrStaged": true
+  },
+  "retrievedDate": "2026-11-25",
+  "scope": "Upstream tag archive with ESP32 C sources, headers, linker scripts and Makefile"
+}

@@ -1,0 +1,103 @@
+{
+  "product": "xpanel",
+  "version": "0.1.0",
+  "buildId": "bda92162ac021de47b4cb87d",
+  "chip": "esp32",
+  "flashSize": 4194304,
+  "configurationRange": {
+    "offset": 36864,
+    "size": 20480,
+    "preserve": true
+  },
+  "defaultFlashMode": "segments",
+  "boards": [
+    {
+      "id": "cyd-ili9341",
+      "name": "CYD 2.8 inch ILI9341",
+      "buildId": "bda92162ac021de47b4cb87d",
+      "segments": [
+        {
+          "offset": 4096,
+          "path": "0.1.0/cyd-ili9341/bootloader.bin",
+          "size": 17536,
+          "sha256": "3d234a7471f67b013686dabd4dee7c1fa915c9928463616a94bc9297acf1abf8"
+        },
+        {
+          "offset": 32768,
+          "path": "0.1.0/cyd-ili9341/partitions.bin",
+          "size": 3072,
+          "sha256": "dd2b067d02ea0db7452f8ade65d8e2717f88246098658bd4342ae355114b6831"
+        },
+        {
+          "offset": 57344,
+          "path": "0.1.0/cyd-ili9341/boot_app0.bin",
+          "size": 8192,
+          "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0"
+        },
+        {
+          "offset": 65536,
+          "path": "0.1.0/cyd-ili9341/firmware.bin",
+          "size": 985888,
+          "sha256": "fe27f00e15d7c47d6edc34ef2a93119c86acd75b8a696717d3e86233cd4aa082"
+        }
+      ],
+      "merged": {
+        "path": "0.1.0/xpanel-cyd-ili9341.bin",
+        "offset": 0,
+        "firstInstallOnly": true,
+        "size": 1051424,
+        "sha256": "4afa3ddbafe6022f42c5efebf69083a414a26b1477b108896764b5e79a40e157"
+      }
+    },
+    {
+      "id": "cyd-st7789",
+      "name": "CYD 2.8 inch ST7789 revision",
+      "buildId": "bda92162ac021de47b4cb87d",
+      "segments": [
+        {
+          "offset": 4096,
+          "path": "0.1.0/cyd-st7789/bootloader.bin",
+          "size": 17536,
+          "sha256": "3d234a7471f67b013686dabd4dee7c1fa915c9928463616a94bc9297acf1abf8"
+        },
+        {
+          "offset": 32768,
+          "path": "0.1.0/cyd-st7789/partitions.bin",
+          "size": 3072,
+          "sha256": "dd2b067d02ea0db7452f8ade65d8e2717f88246098658bd4342ae355114b6831"
+        },
+        {
+          "offset": 57344,
+          "path": "0.1.0/cyd-st7789/boot_app0.bin",
+          "size": 8192,
+          "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0"
+        },
+        {
+          "offset": 65536,
+          "path": "0.1.0/cyd-st7789/firmware.bin",
+          "size": 985792,
+          "sha256": "732c0bcc1d3ee418d7c03f7160c4db163de5be7c02dfc08aab920432c1c6dc60"
+        }
+      ],
+      "merged": {
+        "path": "0.1.0/xpanel-cyd-st7789.bin",
+        "offset": 0,
+        "firstInstallOnly": true,
+        "size": 1051328,
+        "sha256": "9b08c5e3603c4a1961b957aa77a08906d60c66d454999ac1c90ec1a8e657ec24"
+      }
+    }
+  ],
+  "licenses": [
+    {
+      "path": "licenses/TFT_eSPI-LICENSE.txt",
+      "sha256": "f79bffc86315004815e4e7f11a23e757de0f25793022e6020938e2db1a495a9d",
+      "size": 6243
+    },
+    {
+      "path": "licenses/TFT_eSPI-PROVENANCE.json",
+      "sha256": "c35936066a5d6f5e27115a39b5b4c4af0a9a641cbac015c65d6cbde0fc078001",
+      "size": 356
+    }
+  ]
+}

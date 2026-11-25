@@ -1,0 +1,15 @@
+.pio/
+.test-output/
+__pycache__/
+*.pyc
+*.log
+.env
+.env.*
+state.json
+state.json.new
+*-key.pem
+usb-backups/
+
+firmware/artifact-inventory.json
+
+firmware/tests/*-results.json

@@ -1,0 +1,9 @@
+{
+  "library": "TFT_eSPI",
+  "version": "2.5.43",
+  "license": "MIT",
+  "upstream": "https://github.com/Bodmer/TFT_eSPI",
+  "acquisition": "Bundled local source copy",
+  "included": "Core, fonts, processors, display drivers, extensions and original license; examples and CI omitted",
+  "source": "Existing workspace TFT_eSPI 2.5.43 source copy"
+}
