@@ -77,4 +77,4 @@ The host keeps original firmware backups, accepted credential hashes and certifi
 
 ## Licence
 
-Original XPanel code is released under the [MIT licence](LICENSE). Bundled third-party code retains its own licence and provenance. The ESP32 SDK/toolchain and any separately packaged firmware installer retain their upstream terms. XTOC and XCOM retain their existing product licences.
+Original XPanel code is released under the [MIT licence](LICENSE). Bundled third-party code retains its own licence and provenance. The [bundled firmware installer source and licences](third_party/esptool/README.md), and the ESP32 SDK/toolchain, retain their upstream terms. XTOC and XCOM retain their existing product licences.
