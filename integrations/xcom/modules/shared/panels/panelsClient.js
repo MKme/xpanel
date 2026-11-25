@@ -52,7 +52,8 @@
     if (pending) return { key: 'order:' + pending.key, title: 'Delivery inbox', label: pending.orderNumber, message: pending.title, at: pending.receivedAt }
     return null
   }
-  async function buildFrames() {
+  async function buildFrames(panel) {
+    if(globalThis.xcomPanelSources) return await globalThis.xcomPanelSources.build(context(),panel)
     const ctx = context(), { route, person } = ctx
     const traffic = route?.adapter === 'halow' ? globalThis.xcomHaLow?.getTrafficLog?.() : route?.adapter === 'reticulum' ? globalThis.xcomReticulum?.getTrafficLog?.() : globalThis.xcomMesh?.getTrafficLog?.()
     const last = (traffic || []).filter(row => row.dir === 'in').at(-1)
@@ -90,6 +91,7 @@
     })
   }
   async function perform(command) {
+    if(globalThis.xcomPanelSources) return await globalThis.xcomPanelSources.perform(command,context(),globalThis.xcomPanels.state.panels.find(p=>p.id===command.panelId),claimCommand)
     const now = Date.now()
     if (!command?.id || !Number.isFinite(command.expiresAt) || !Number.isFinite(command.createdAt) || command.createdAt > command.expiresAt || command.expiresAt <= now || command.createdAt > now + 5000) throw new Error('This panel action expired. Tap the current button again.')
     const frames = await buildFrames()
@@ -185,6 +187,12 @@
         this.state = { ...this.state, ...status, connected: true, pairingRequired: false, message: 'Panel host connected.' }; this.notify(); return this.state
       } catch (error) { this.state.connected = false; this.state.message = error.name === 'AbortError' ? 'Panel host is starting. Retry in a moment.' : error.message; this.notify(); throw error }
     }
+    async setup(options, accepted) {
+      // Updating an owned USB display reuses its verified device settings.
+      // Keep new-device Wi-Fi drafts out of the update request entirely.
+      const body = options?.reuseSettings === true ? { port: options.port, board: options.board || 'auto', reuseSettings: true } : options
+      return await this.manage('setup', body, accepted)
+    }
     async manage(path, body, accepted) { if (!this.token) await this.session(); const result = await this.request('/panels/' + path, { ...body, app: 'xcom', clientId: config().clientId }); accepted?.(result); await this.refresh(); return result }
     leader() {
       const now = Date.now(), lease = read(LEASE, {}), priority = context().route ? 1 : 0
@@ -197,18 +205,23 @@
       try {
         if (!this.leader()) return
         await this.refresh()
-        const frames = await buildFrames(); this.state.frames = frames; this.notify()
-        await this.request('/panels/publish', { app: 'xcom', clientId: config().clientId, frames })
+        const sources = globalThis.xcomPanelSources
+        if(sources) { void sources.refreshPower(); await sources.updateResults(); this.state.catalog = await sources.catalog(context()) }
+        const frames = sources ? await sources.build(context(),null,this.state.catalog) : await buildFrames(); this.state.frames = frames
+        const panelFrames = {}
+        for(const panel of this.state.panels.filter(p=>p.ownerApp==='xcom'&&p.clientId===config().clientId&&p.paired)) panelFrames[panel.id]={frames:sources?await sources.build(context(),panel,this.state.catalog):frames}
+        this.state.panelFrames=panelFrames; this.notify()
+        await this.request('/panels/publish', { app: 'xcom', clientId: config().clientId, frames, panelFrames })
         const response = await this.request('/panels/commands?clientId=' + encodeURIComponent(config().clientId))
         for (const command of response.commands || []) {
           let result
-          try { result = await perform(command) } catch (error) { result = { ok: false, message: error.message } }
+          try { result = await perform(command) } catch (error) { result = { ok: false, message: error.message }; globalThis.xcomPanelSources?.recordFailure(command,error.message) }
           await this.request('/panels/result', { id: command.id, clientId: config().clientId, ...result })
         }
       } catch (error) { this.state.connected = false; this.state.message = error.name === 'AbortError' ? 'Panel host is starting. Retrying automatically…' : error.message; this.notify() }
       finally { this.busy = false; if (this.running) this.timer = setTimeout(() => void this.cycle(), this.state.connected ? 1800 : 10000) }
     }
-    start() { if (this.running) return; this.running = true; globalThis.addEventListener?.('pagehide', () => this.stop(), { once: true }); void this.cycle() }
+    start() { if (this.running) return; this.running = true; if(globalThis.xcomPanelSources?.readSettings().gpsEnabled)globalThis.xcomPanelSources.gps(true); globalThis.addEventListener?.('pagehide', () => this.stop(), { once: true }); void this.cycle() }
     stop() { this.running = false; clearTimeout(this.timer); if (read(LEASE, {}).id === this.tabId) localStorage.removeItem(LEASE) }
   }
   globalThis.xcomPanels = new PanelsClient()

@@ -17,6 +17,9 @@ int main() {
  for(int i=0;i<100;i++)assert(!cell.update("Connected",1,2,3,2));
  assert(cell.update("WAIT",1,2,3,2));assert(cell.update("WAIT",4,2,3,2));
  cell.invalidate();assert(cell.update("WAIT",4,2,3,2));
+ char longKey[513];memset(longKey,'x',512);longKey[512]=0;assert(cell.update(longKey,4,2,3,2));
+ for(int i=0;i<100;i++)assert(!cell.update(longKey,4,2,3,2));
+ longKey[510]='y';assert(cell.update(longKey,4,2,3,2));assert(!cell.update(longKey,4,2,3,2));
  assert(!canOpenDiscovery(false,false));assert(!canOpenDiscovery(false,true));assert(!canOpenDiscovery(true,false));assert(canOpenDiscovery(true,true));
  assert(validProfile("radio")&&validProfile("team")&&validProfile("alerts"));
  assert(!validProfile("admin")&&!validProfile(nullptr));
@@ -31,7 +34,17 @@ int main() {
    assert(r.x>=0&&r.x+r.w<=320&&r.y>=50&&r.y+r.h<=216);
    for(size_t j=i+1;j<4;j++) { const auto q=buttonRect(j); assert(!r.contains(q.x,q.y)); }
  }
- assert(tabRect(2).contains(319,49)&&!tabRect(2).contains(320,49));
+ assert(tabRect(0).contains(2,26)&&!tabRect(0).contains(48,26));
+ assert(tabRect(1).contains(317,48)&&!tabRect(1).contains(318,49));
+ assert(!tabRect(0).contains(100,30)&&!tabRect(1).contains(100,30));
+ assert(cyclePage(0,7,false)==6&&cyclePage(6,7,true)==0&&cyclePage(2,7,true)==3);
+ assert(cyclePage(0,1,true)==0&&cyclePage(0,0,false)==0);
+ assert(observedAgeSeconds(250000,100000)==150);assert(observedAgeSeconds(50,100)==0);assert(observedAgeSeconds(100,0)==0);
+ for(const char* role:{"radio","team","dispatch","alerts","power","navigation","supply"})assert(validProfile(role));
+ auto kept=preserveVerifiedAuto({0,-1},{1,1},true,true);assert(kept.order==1&&kept.invert==1);
+ auto explicitMode=preserveVerifiedAuto({2,0},{1,1},true,true);assert(explicitMode.order==2&&explicitMode.invert==0);
+ auto recognized=preserveVerifiedAuto({0,-1},{1,1},true,false);assert(recognized.order==0&&recognized.invert==-1);
+ auto factory=preserveVerifiedAuto({0,-1},{0,-1},false,true);assert(factory.order==0&&factory.invert==-1);
  Calibration cal;
  const Point raw[3]={{3500,500},{400,850},{1900,3450}};
  const Point screen[3]={{24,66},{294,66},{160,205}};

@@ -21,11 +21,15 @@ class TransportGate {
  }
 };
 struct CellCache {
- bool valid=false;char text[128]={0};uint16_t fg=0,bg=0,border=0;uint8_t font=0;
+ bool valid=false;char text[128]={0};size_t length=0;uint64_t hash=0;uint16_t fg=0,bg=0,border=0;uint8_t font=0;
  void invalidate(){valid=false;}
  bool update(const char* value,uint16_t foreground,uint16_t background,uint16_t edge,uint8_t face) {
   if(!value)value="";
-  if(valid&&!strcmp(text,value)&&fg==foreground&&bg==background&&border==edge&&font==face)return false;
+  const size_t incomingLength=strlen(value);uint64_t incomingHash=14695981039346656037ULL;
+  for(size_t i=0;i<incomingLength;i++){incomingHash^=static_cast<unsigned char>(value[i]);incomingHash*=1099511628211ULL;}
+  // Preserve a bounded preview plus full-key length/hash, so long identical keys remain cached.
+  if(valid&&length==incomingLength&&hash==incomingHash&&!strncmp(text,value,sizeof(text)-1)&&fg==foreground&&bg==background&&border==edge&&font==face)return false;
+  length=incomingLength;hash=incomingHash;
   strncpy(text,value,sizeof(text)-1);text[sizeof(text)-1]=0;
   fg=foreground;bg=background;border=edge;font=face;valid=true;return true;
  }

@@ -8,10 +8,17 @@ constexpr uint32_t kFreshMs = 15000;
 inline bool canOpenDiscovery(bool networkInitialized,bool wifiConnected) { return networkInitialized && wifiConnected; }
 struct Rect { int x,y,w,h; bool contains(int px,int py) const { return px>=x && py>=y && px<x+w && py<y+h; } };
 inline Rect buttonRect(size_t index) { return {8+int(index%2)*156,136+int(index/2)*36,148,32}; }
-inline Rect tabRect(size_t index) { return {int(index)*107,25,index==2?106:107,25}; }
-inline bool validProfile(const char* p) { return p && (!strcmp(p,"radio") || !strcmp(p,"team") || !strcmp(p,"alerts")); }
+inline Rect tabRect(size_t index) { return {index==0?2:272,26,46,23}; }
+inline size_t cyclePage(size_t current,size_t count,bool next) { return count?(next?(current+1)%count:(current+count-1)%count):0; }
+inline uint64_t observedAgeSeconds(uint64_t now,uint64_t observed) { return observed&&now>=observed?(now-observed)/1000:0; }
+inline bool validProfile(const char* p) { return p && (!strcmp(p,"radio") || !strcmp(p,"team") || !strcmp(p,"alerts") || !strcmp(p,"dispatch") || !strcmp(p,"power") || !strcmp(p,"navigation") || !strcmp(p,"supply")); }
 inline bool canAct(bool paired,bool link,bool sourceOnline,uint32_t now,uint32_t lastFrame) {
   return paired && link && sourceOnline && uint32_t(now-lastFrame)<=kFreshMs;
+}
+struct DisplayMode { uint8_t order; int8_t invert; };
+inline DisplayMode preserveVerifiedAuto(DisplayMode requested,DisplayMode saved,bool verified,bool controllerUnknown) {
+ if(verified&&controllerUnknown){if(requested.order==0)requested.order=saved.order;if(requested.invert<0)requested.invert=saved.invert;}
+ return requested;
 }
 struct Point { double x,y; };
 struct Calibration {

@@ -1,78 +1,102 @@
 # XPanel touch displays for XTOC and XCOM
 
-Give each Cheap Yellow Display a radio, team or alert role. Put it beside your radio, on a dashboard or at a field station, with touch actions connected to its paired application.
+Put a radio console, team board, dispatch terminal, alert station, power monitor, navigator or supply station beside your main screen. Each Cheap Yellow Display keeps its own assignment. XTOC or XCOM supplies the readings and carries out its permitted touch actions.
 
-Open **Panels** in installed XTOC or XCOM on the USB-connected computer. The application starts its connection service. After setup, the display reconnects over your local Wi-Fi, including during internet loss.
+## 1. Open Panels
 
-## 1. Start with your display
+Open **Panels** in the normal installed XTOC or XCOM application on the computer you will connect to the display by USB. Setup and the required connection service are included. After setup, the display runs over local Wi-Fi and reconnects with its saved assignment, including during internet loss.
 
-Connect your classic ESP32 2.8-inch, 320 x 240 Cheap Yellow Display with a USB data cable. Choose **CYD 2.8 inch ILI9341** or **CYD 2.8 inch ST7789 revision** to match your board's controller.
+Select a paired display at the top, choose a role, and inspect its live preview. Several displays can follow different people, equipment or jobs while you work in other modules.
 
-Use **Find connected displays** in XTOC or **Find panels** in XCOM to refresh the USB list.
+![XTOC Panels: seven roles, paired displays, source choices and the live touchscreen preview. EXAMPLE DATA: the illustrated USB, displays, radio and records are simulated.](guide-assets/xpanel/xtoc-panels.png)
 
-![XTOC Panels entry screen, role choices and live preview. Training example with synthetic team and sensor readings.](guide-assets/xpanel/xtoc-panels.png)
+## 2. Connect and set up once
 
-The illustrated screens use demonstration equipment and readings. Your USB list, team names and received information come from your own setup.
+1. Connect the classic ESP32 **2.8-inch, 320 x 240 CYD** with a USB data cable. Open the setup section and choose its detected **USB display**. Leave the board on **Auto**. The ILI9341 and ST7789 profiles are available for explicit controller selection when needed.
+2. Enter the display name and the **2.4 GHz Wi-Fi network** and password shared with the computer. Choose **Set up display** in XTOC or **Install and connect panel** in XCOM.
+3. Keep USB connected while the application saves the original firmware, installs the bundled version and confirms the display over its encrypted LAN connection. When Windows asks, allow the **MANET helper** on the local network used by the display. Accept the browser's local-network permission if it appears.
+4. Follow the three calibration targets on first touch when prompted. Leave USB connected until setup confirms completion and the display is **Online** with its assigned readings.
 
-## 2. Install and pair once
+Normal USB setup pairs automatically and verifies the saved connection. Accepted Wi-Fi, trust and calibration settings are retained on the display. It can then use an ordinary USB power supply.
 
-1. Choose the role you want. In **Add a display** in XTOC, or **Connect a display** in XCOM, choose the USB display and the matching board.
-2. Enter the name you want for this screen, its **2.4 GHz Wi-Fi network**, and that network's password. Use the network shared with the computer running the application.
-3. In XTOC, choose **Set up display**. In XCOM, choose **Install and connect panel**. Keep the USB cable connected while the application saves the original firmware, writes the included XPanel firmware and checks the installed version. When Windows asks, allow the **MANET helper** on the local network used by the display. Accept the browser's local-network prompt if it appears.
-4. On first touch, follow the three calibration targets if the physical screen asks for calibration. The display saves the result for later use.
-5. Leave USB connected while the display joins Wi-Fi and the application confirms the secure connection. Normal USB setup pairs the display automatically and verifies its saved settings. If it explicitly asks for a code, enter the **six-digit code on the display** and select **Pair display**.
-6. Wait for setup to confirm completion, **Online**, and the selected role's readings. USB power can now be supplied from your normal power source; the connection runs over Wi-Fi.
+![XTOC integrated USB setup confirming the display's saved connection. EXAMPLE DATA: the USB port and network are simulated; the form's password is masked.](guide-assets/xpanel/xtoc-panels-setup.png)
 
-![XTOC USB setup and pairing controls. The network name and display are training examples; the password field is masked.](guide-assets/xpanel/xtoc-panels-setup.png)
+Your password stays only in the open setup form while that attempt is running or needs a retry. It clears after that setup is verified complete. The collapsed physical-code option supplies recovery pairing when the application asks for the current six-digit display code.
 
-The application retains your entered password only in the open form while setup is running or needs a retry. It clears that value when this setup is confirmed complete. Accepted Wi-Fi and pairing settings are retained on the display. Future firmware updates preserve the display's saved configuration. A new pairing code is entered when you deliberately set up or pair a display again.
+## 3. Show an existing record
 
-## 3. Choose a useful role
+Choose **Show on display** beside an actual person, squad, equipment item, sensor/event, task, saved destination or stock record. Select a paired display. The application chooses an appropriate role and assigns the selected source to that display.
 
-Each display has its own name, role and touch permission. Choose the role under **Your displays**, then select **Save display**. The physical screen also has tabs for its available pages.
+A battery supplies its standard measurements; a person supplies status and check-ins; a task supplies its destination and deadline. Each role keeps its own source selection. Use **Prev** and **Next** on the display to move between its enabled pages.
 
-| Role | What you see | Useful touch actions |
+![The paired-display chooser assigns the selected Field battery to Desk display. EXAMPLE DATA: this is the current application chooser with a simulated equipment record and paired displays.](guide-assets/xpanel/xtoc-panels-context.png)
+
+Touch **Open on PC**, **Open on main**, **Open messages** or **Open map**, as offered by the role, to bring that displayed record or destination into view in its paired application. Its exact source remains attached to the action as new reports arrive.
+
+## 4. Choose a useful job
+
+| Role | What the display follows | Useful touch actions |
 | --- | --- | --- |
-| Radio desk in XTOC; Radio console in XCOM | Recent message text, sending identity and connection information | Send a short reply. XTOC also offers **Check in OK** when the selected connection and sending identity are ready. |
-| Team watch in XTOC; Team status in XCOM | Team members or a selected person, status and the age of the latest reports | Open Team in XTOC; send the selected person's check-in in XCOM. |
-| Alert station | Team SOS and Rayhunter alerts; XTOC also shows matched triggers and received Intel Hits, with source and age | Acknowledge the displayed Rayhunter alert locally, or open the corresponding XTOC source module. |
+| Radio console | Team/channel, latest message, unread information and connection state | Send configured replies, change recipient and open messages. |
+| Team status | People or a squad, status, last check-in and position age | Select a person, request a check-in, send your check-in or open the map. |
+| Dispatch | Selected task, destination and deadline | Acknowledge and report progress or completion; open the task. |
+| Alert station | Selected sensor, Team SOS, Intel Hit or other received event, with its source and age | Use the source's available local acknowledgement or open the event. |
+| Power monitor / Power desk | Charge, input/output, voltage and other measurements supplied by the selected equipment | Switch equipment, inspect its trends or acknowledge its current warning locally. |
+| Navigation | Saved destination, direction, distance, checkpoint and elapsed time | Select a checkpoint, report arrival and open the destination on the map. |
+| Supply desk / Supply point | Stock, requests and incoming transfers | Record issued/received quantities, create a supply request or open its record. |
 
-In XTOC, **Team watch** can follow the latest reports across the roster or one selected person. **Sending team member** supplies the identity for touch sends. A roster with one member selects that identity automatically; with several people, choose the person operating this panel. **Send through** starts with the application's selected transport and lets you choose MANET, Meshtastic, MeshCore or Reticulum. The normal connection's saved channel or destination is reused.
+Readings keep their source time and age. Available buttons follow the selected source, your touch permissions and the application's normal controls.
 
-![XTOC Alert station live preview with a synthetic sensor detection, report age and an Acknowledge action.](guide-assets/xpanel/xtoc-panels-alerts.png)
+![XTOC Alert station showing a current equipment warning and its local acknowledgement action. EXAMPLE DATA: the battery reading, paired displays and radio are simulated.](guide-assets/xpanel/xtoc-panels-alerts.png)
 
-Turn **Allow touchscreen actions** off in XTOC, or **Touch control** off in XCOM, to make a display a viewing station. Save the change. This is useful for a public-facing team board or a screen placed where accidental touches are likely.
+## 5. Save the layout and touch controls
 
-## 4. Use XCOM's radio and team controls
+Select the display, role and **Source** or **Display source**. Choose its permitted large touch buttons, edit their labels or colors, and save with **Apply to [display name]** in XTOC or **Save display assignment** in XCOM. **Display view** and **Touch actions** in XTOC, or **Enable touch actions** in XCOM, let you make a viewing station or an operator station.
 
-In XCOM, **What your panels show** holds the **Person**, **Radio connection** and **Mesh channel** choices. Automatic radio selection uses a connected supported radio. Choose a specific route or channel when needed, then select **Save panel choices**. Preview a role to see the information it will show.
+Expand **Profile, labels and colors** in XTOC or **Customize this display** in XCOM to set the name, screen title, colors and a named profile such as **Radio Desk**, **Vehicle** or **Power Rack**. Save a named profile to reuse the arrangement. Choose the enabled pages and their order in the page-navigation controls.
 
-![XCOM person, radio connection and channel choices beside a Team status preview. All illustrated device and radio data are simulated.](guide-assets/xpanel/xcom-panels-controls.png)
+Enable priority-alert takeover when that display should temporarily show urgent events. Choose the priority and hold time. It returns to its normal assignment after the takeover interval; the event's source and age stay visible.
 
-**RECEIVED** and **EN ROUTE** create the selected person's normal XCOM message packets. **CHECK IN** uses the saved **My location** shown on the panel, marked **XCOM saved**. Set that location using the normal XCOM location controls before sending a position report. Team alert states and pending numbered orders remain visible alongside the received team information.
+![XCOM source assignment, permitted touch buttons and Team status preview. EXAMPLE DATA: the illustrated display, radio, person and records are simulated.](guide-assets/xpanel/xcom-panels.png)
 
-In XTOC, select **Allow location for check-ins** and accept the browser's location request once. **Check in OK** then obtains the computer's current location and creates a normal CHECKIN/LOC packet. Its position belongs to the computer supplying that location. **Received** addresses the sender of the displayed message and queues a normal message through the selected connection.
+Choose the sending person and normal radio connection in Panels. XTOC's **Quick reply text and packet security** section shows the actual reply text separately from its button label. Choose the report recipient when needed. In XCOM, save the person, radio and mesh-channel choices under **Radio identity and connection**.
 
-## 5. Read the result and reconnect
+Watch the touch result. **Queued** means the request is saved in the normal delivery system. Transmitted and acknowledgement states follow its actual delivery record. Open **Delivery history** in XTOC or **Assured Delivery** in XCOM for the complete result. XTOC task buttons send the corresponding status report; XCOM also updates supported assignment progress. Local alert and Power acknowledgements record the operator's response to that exact event or warning.
 
-Touch actions show their current result on the display. A saved or queued result means the application recorded the request for its normal delivery system. Read the actual transport and delivery state in **Communication - Delivery history** in XTOC or **Assured Delivery** in XCOM. An operator acknowledgement remains distinct from a transport send result.
+For Supply, set the **Quantity** or **Quantity per confirmed touch** before saving. Confirm Issue, Receive or Request against the displayed item and amount. Transactions use the application's normal inventory history. If a record has changed and the app asks you to refresh, check its current value and touch the refreshed action.
 
-**Acknowledge** on Alert station records a local acknowledgement of that displayed Rayhunter alert. The alert's received time and source identity remain attached to its record. The source's next report supplies updated information about the condition.
+## 6. Use Power and Navigation
 
-In XTOC, active team SOS, medical and help reports take priority on Alert station. Team reports open **Team**. A matched trigger opens **Triggers**, and an Intel Hit opens **Intel**. These screens retain their own record and follow-up controls. The panel labels the source state directly.
+### Power readings
 
-Keep the paired application running. You can change modules while panel readings continue updating. When the application, display or Wi-Fi restarts, the saved pairing and selected role are restored automatically. During a connection loss, the display retains its last readings with their age and reconnects. Fresh source information enables the available touch actions again.
+Choose equipment in its normal Power or sensor workflow, then **Show on display**, or select it directly in Panels. Supported standard measurements populate automatically. **Switch equipment** changes which equipment you see. Open the main view for that equipment's recorded readings and trends. The panel's trend uses actual timestamped samples.
 
-## 6. Recover from a problem
+![XCOM Power desk preview with charge, input, output, voltage and a recorded trend. TRAINING DATA: this current application preview uses synthetic equipment observations.](guide-assets/xpanel/xcom-panels-power.png)
 
-| What you see | What to do |
+### Direction to a checkpoint
+
+Select a saved destination for **Navigation**. In XTOC, choose **Allow current location**; in XCOM, enable **Use this device GPS for navigation** and accept the location request. The large arrow and distance follow the application's current position. The waiting-for-position state identifies when a fresh fix is needed.
+
+Use the offered **Start**, **Next checkpoint** or **Next waypoint** controls for the navigation session, then **Report arrival** or **Arrived** to record or send the normal arrival report. XCOM radio check-ins use its saved **My location**, marked **XCOM saved**; check that saved location in the normal location controls before a check-in.
+
+![XTOC Navigation preview with a destination arrow, 111 m distance, checkpoint and elapsed time. EXAMPLE DATA: the destination, current position and displays are simulated.](guide-assets/xpanel/xtoc-panels-navigation.png)
+
+## 7. Update and reconnect
+
+For an already paired display, connect it by USB, select its port in Panels and choose **Update connected display**. Saved Wi-Fi, pairing, calibration and display settings are reused automatically. Leave the new-display Wi-Fi fields blank. Wait for completion and the saved connection to be confirmed. If the bundled firmware is already current, the application checks it and verifies the existing connection.
+
+![Actual USB-connected CYD update in XTOC: the network and password fields are blank, and Ready confirms current firmware and saved settings verified over LAN. This application capture shows the ordinary update result with real hardware attached.](guide-assets/xpanel/xtoc-panels-update.jpg)
+
+Keep the paired application running on the saved LAN. App, display or Wi-Fi restarts restore the assignment and permissions automatically. During an interruption the display keeps its last readings with their age and reconnects.
+
+| What you see | Recovery |
 | --- | --- |
-| The USB display is absent | Use a USB data cable, reconnect the board and choose **Find connected displays** or **Find panels**. Select the port belonging to your display. |
-| The screen asks for calibration | Tap each of the three targets in order, then continue with the screen. |
-| The pairing code is rejected or has expired | Read the current six-digit code on the physical display. Start display setup again if it asks for a new code. |
-| The display is reconnecting | Restore the saved 2.4 GHz Wi-Fi network and keep its paired application open. Read the inline connection message and choose **Retry connection** when offered. |
-| Touch sends need an identity or location | Choose the sending person in Panels. In XTOC, allow location for check-ins; in XCOM, set and check **My location**. |
-| The application says to open Panels on the USB-connected computer | Open Panels in the normal installed XTOC or XCOM application on that computer, then repeat setup there. |
-| Firmware or the secure connection needs attention | Reopen the current complete application package, return to Panels and retry. The inline message identifies the component needing attention. |
+| USB display absent | Reconnect with a USB data cable and use **Find connected displays** or **Find panels**. |
+| Calibration targets | Tap the three targets in order and continue. |
+| Finding trusted host | Keep the paired application open on the saved LAN and allow its normal local-network permission. Follow the inline message. |
+| Source needs attention | Open that source and use its normal connection or credential controls. |
+| Identity, recipient or position requested | Select the indicated value in Panels or the application's ordinary location controls. |
+| Physical colors need adjustment | Expand **Display hardware** or **Display color diagnostics**, show the color test, choose the matching color order/inversion and save. |
+| Setup needs a retry | Keep USB connected and retry from Panels. The open form retains the password for that setup attempt. |
 
-Use **Unpair** when retiring a display or changing its owning application. Run USB setup again in the intended application, then confirm its new physical code. Each paired display receives the selected readings and permitted actions; the computer retains the application's complete records and credentials.
+Use **Unpair** when retiring a display or changing its owning application. USB setup in the intended application supplies the new trusted connection. The computer retains full application records and radio keys; each display receives its selected readings and permitted actions.

@@ -1,114 +1,136 @@
-/** Small LAN touch displays, managed from the ordinary XCOM application. */
+/** Mission Teal panel manager. Device settings persist in the installed panel host. */
 class PanelsModule {
-  constructor() { this.root = document.getElementById('panels'); this.client = globalThis.xcomPanels; this.render(); this.bind(); this.unsubscribe = this.client.subscribe(state => this.update(state)); void this.refresh() }
-  destroy() { this.unsubscribe?.() }
-  esc(value) { return String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])) }
-  get(id) { return this.root.querySelector('#' + id) }
-  notice(text, error = false) { const node = this.get('panelsNotice'); node.textContent = text; node.dataset.tone = error ? 'error' : 'ok' }
-  render() {
-    this.root.innerHTML = `<div class="xModuleIntro"><div class="xModuleIntroTitle">Your XCOM desk and field panels</div><div class="xModuleIntroText">Put radio traffic, your team and important alerts on a small LAN touchscreen. Pair once, choose its role and XCOM restores the connection automatically. <a href="./guides/xpanel.html" target="_blank" rel="noreferrer">Illustrated panel guide</a></div></div>
-      <div class="panelsToolbar"><span id="panelsHostState" role="status"></span><button class="xBtn xBtnSecondary" id="panelsRefresh" type="button">Find panels</button></div>
-      <form id="panelsHostPair" class="panelsCard" hidden><h3>Connect this XCOM</h3><p>Enter the physical code shown on the display to authorize this XCOM on its LAN host.</p><label>Display code<input name="code" inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6" autocomplete="off" required></label><button class="xBtn" type="submit">Connect XCOM</button></form>
-      <div id="panelsNotice" class="panelsNotice" role="status" aria-live="polite"></div>
-      <div class="panelsColumns"><section class="panelsCard"><h3>Connect a display</h3><p>Connect your Cheap Yellow Display to this computer by USB, choose its board and Wi-Fi, then install. The display remembers the accepted connection.</p>
-        <form id="panelsSetup"><label>USB display<select name="port" id="panelsUsb" required><option value="">Finding USB devices…</option></select></label><label>Board<select name="board" id="panelsBoard" required><option value="">Finding bundled board firmware…</option></select></label><label>Wi-Fi network<input name="ssid" maxlength="32" autocomplete="off" required></label><label>Wi-Fi password<input name="password" type="password" maxlength="63" autocomplete="new-password"></label><label>Display name<input name="name" maxlength="60" value="Desk panel" required></label><label>Start with<select name="profile">${this.profileOptions('radio')}</select></label><p class="panelsHint">Install and connect writes the selected panel firmware and saves this Wi-Fi connection on the display.</p><button class="xBtn" id="panelsInstall" type="submit">Install and connect panel</button></form><p id="panelsSetupState" role="status"></p><progress id="panelsSetupProgress" max="100" value="0" hidden></progress>
-        <details id="panelsPairFallback" class="panelsPair"><summary>Pair with a physical code (optional)</summary><form id="panelsPair"><h4>Physical code</h4><label>Display<select name="panelId" id="panelsPairDevice" required><option value="">Choose the display</option></select></label><label>Code shown on display<input name="code" inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6" autocomplete="off" required></label><label>Role<select name="profile">${this.profileOptions('radio')}</select></label><button class="xBtn" type="submit">Pair display</button></form></details>
-      </section><section class="panelsCard"><h3>What your panels show</h3><form id="panelsSelection"><label>Person<select name="unitId" id="panelsPerson"></select></label><label>Radio connection<select name="transport" id="panelsTransport"><option value="auto">Use connected radio automatically</option><option value="meshtastic">Meshtastic</option><option value="meshcore">MeshCore</option><option value="halow">MANET</option><option value="reticulum">Reticulum</option></select></label><label>Mesh channel<select name="channel" id="panelsChannel"><option value="">Use the radio's selected channel</option>${Array.from({length:8}, (_,i) => `<option value="${i}">Channel ${i}</option>`).join('')}</select></label><button class="xBtn xBtnSecondary" type="submit">Save panel choices</button></form><p class="panelsHint">Radio buttons use the selected person's normal XCOM message packets. Check in uses the saved My location shown on the panel. Assured Delivery keeps the actual send result.</p><label class="panelsPreviewChoice">Preview role<select id="panelsPreviewProfile">${this.profileOptions('radio')}</select></label><div class="panelsScreen" id="panelsPreview" aria-label="Live panel preview"></div></section></div>
-      <section class="panelsCard"><h3>Your displays</h3><div id="panelsDevices"></div></section>`
+  constructor(){this.root=document.getElementById('panels');this.client=globalThis.xcomPanels;this.role='radio';this.selectedId='';this.render();this.bind();this.unsubscribe=this.client.subscribe(s=>this.update(s));void this.refresh()}
+  destroy(){this.unsubscribe?.()}
+  esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+  get(id){return this.root.querySelector('#'+id)}
+  notice(text,error=false){const n=this.get('panelsNotice');n.textContent=text;n.dataset.tone=error?'error':'ok'}
+  profileOptions(role){return xcomPanelSources.roles.map(r=>'<option value="'+r+'"'+(r===role?' selected':'')+'>'+xcomPanelSources.titles[r]+'</option>').join('')}
+  render(){
+    this.root.innerHTML='<header class="panelsMast"><div><span class="panelsEyebrow">XCOM / CONNECTED WORKSPACE</span><h2>Mission panels</h2><p>Your radio, team and operational records. One touch away.</p></div><a href="./guides/xpanel.html" target="_blank" rel="noreferrer">Panel guide ↗</a></header>'+
+    '<div class="panelsToolbar"><span id="panelsHostState" role="status"></span><button class="xBtn xBtnSecondary" id="panelsRefresh" type="button">Find panels</button></div><div id="panelsNotice" class="panelsNotice" role="status" aria-live="polite"></div>'+
+    '<form id="panelsHostPair" class="panelsCard" hidden><h3>Connect this XCOM</h3><label>Physical code<input name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="off" required></label><button class="xBtn">Connect XCOM</button></form>'+
+    '<div class="panelsWorkspace"><aside class="panelsFleet"><div class="panelsSectionLabel">CONNECTED DISPLAYS</div><div id="panelsDevices"></div><button class="xBtn xBtnSecondary" id="panelsAdd">+ Connect a display</button><div class="panelsSectionLabel">DISPLAY PAGES</div><nav class="panelsRoleRail" id="panelsRoleRail">'+xcomPanelSources.roles.map((r,i)=>'<button type="button" data-role="'+r+'"><span>0'+(i+1)+'</span>'+xcomPanelSources.titles[r]+'</button>').join('')+'</nav></aside>'+
+    '<main class="panelsAssignment"><div class="panelsAssignmentHeader"><span class="panelsEyebrow" id="panelsRoleLabel"></span><h3 id="panelsSelectedName">Choose a display</h3><p id="panelsSelectedStatus"></p></div>'+
+    '<form id="panelsAssignment"><label>Source<select id="panelsSource" name="source"></select></label><p class="panelsHint" id="panelsSourceHint"></p>'+
+    '<div class="panelsFormGrid"><label>Display name<input name="name" maxlength="60" required></label><label>Page title<input name="title" maxlength="32"></label><label id="panelsRecipientLabel">Reply / arrival recipient<select name="recipient" id="panelsRecipient"></select></label><label id="panelsQuantityLabel">Transaction quantity<input name="quantity" type="number" min="0.001" step="0.001" value="1"></label></div>'+
+    '<fieldset id="panelsActions"><legend>Permitted touch buttons</legend><div id="panelsActionChoices"></div><label class="panelsCheckbox"><input type="checkbox" name="control" checked>Enable touch actions</label></fieldset>'+
+    '<details class="panelsCustomization"><summary>Customize this display</summary><div class="panelsFormGrid"><label>Named profile<input name="profileName" maxlength="40" placeholder="Vehicle / Operations / Supply"></label><label>Accent<input name="accent" type="color" value="#62edd8"></label><label>Text<input name="text" type="color" value="#dff6f0"></label><label>Background<input name="background" type="color" value="#08100f"></label><label>Panel surface<input name="panel" type="color" value="#101a19"></label></div><label>Page order · comma-separated roles<input name="pages" value="radio,team,dispatch,alerts,power,navigation,supply"></label><label class="panelsCheckbox"><input name="priorityAlerts" type="checkbox">Priority alerts temporarily take over</label><div class="panelsFormGrid"><label>Alert priority<select name="minPriority"><option value="warning">Warning and critical</option><option value="critical">Critical only</option></select></label><label>Hold seconds<input name="holdSeconds" type="number" min="5" max="120" value="30"></label></div><div class="panelsPresetRow"><button class="xBtn xBtnSecondary" type="button" id="panelsSavePreset">Save named profile</button><select id="panelsPreset"><option value="">Saved profiles</option></select><button class="xBtn xBtnSecondary" type="button" id="panelsLoadPreset">Apply profile</button></div><details><summary>Display color diagnostics</summary><label>Color order<select name="colorOrder"><option value="auto">Automatic</option><option value="rgb">RGB</option><option value="bgr">BGR</option></select></label><label>Inversion<select name="invert"><option value="auto">Automatic</option><option value="false">Off</option><option value="true">On</option></select></label><button type="button" class="xBtn xBtnSecondary" id="panelsColorTest">Show color test · 15 seconds</button></details></details>'+
+    '<div class="panelsSaveRow"><button class="xBtn" type="submit" id="panelsSave">Save display assignment</button><button class="xBtn xBtnSecondary" type="button" id="panelsRemove">Unpair</button></div></form></main>'+
+    '<aside class="panelsPreviewArea"><div class="panelsSectionLabel">LIVE CYD PREVIEW</div><select id="panelsPreviewProfile" aria-label="Preview role">'+this.profileOptions('radio')+'</select><div class="panelsBezel"><div class="panelsScreen" id="panelsPreview" aria-label="Live panel preview"></div></div><p class="panelsHint">Data age follows the original record. Touch results follow the saved transaction or Assured Delivery state.</p>'+
+    '<details class="panelsCard"><summary>Radio identity and connection</summary><form id="panelsSelection"><label>Sending person<select name="unitId" id="panelsPerson"></select></label><label>Radio connection<select name="transport" id="panelsTransport"><option value="auto">Connected radio automatically</option><option value="meshtastic">Meshtastic</option><option value="meshcore">MeshCore</option><option value="halow">MANET</option><option value="reticulum">Reticulum</option></select></label><label>Mesh channel<select name="channel" id="panelsChannel"><option value="">Selected radio channel</option>'+Array.from({length:8},(_,i)=>'<option value="'+i+'">Channel '+i+'</option>').join('')+'</select></label><button class="xBtn xBtnSecondary">Save radio choices</button></form></details>'+
+    '<label class="panelsCheckbox"><input type="checkbox" id="panelsGps">Use this device GPS for navigation</label><p id="panelsGpsState" class="panelsHint"></p>'+
+    '<details class="panelsCard"><summary>Power equipment</summary><p class="panelsHint">Compatible devices supply their standard readings automatically.</p><button class="xBtn xBtnSecondary" id="panelsPowerFind">Find equipment</button><form id="panelsPowerConnect"><label>Discovered device<select name="device" id="panelsPowerDevice" required><option value="">Find equipment first</option></select></label><label>Device credential · when requested<input type="password" name="credential" autocomplete="new-password"></label><button class="xBtn">Connect equipment</button></form><p id="panelsPowerState" role="status"></p></details></aside></div>'+
+    '<details id="panelsSetupSection" class="panelsCard panelsSetup" open><summary>Install and connect a display</summary><p>Connect the CYD by USB. Choose its Wi-Fi and XCOM installs, pairs and verifies its saved connection.</p><form id="panelsSetup" class="panelsFormGrid"><label>USB display<select name="port" id="panelsUsb" required></select></label><label>Display board<select name="board" id="panelsBoard" required></select></label><label>Wi-Fi network<input name="ssid" maxlength="32" autocomplete="off" required></label><label>Wi-Fi password<input name="password" type="password" maxlength="63" autocomplete="new-password"></label><label>Display name<input name="name" value="Desk panel" maxlength="60" required></label><label>Start page<select name="profile">'+this.profileOptions('radio')+'</select></label><button class="xBtn" id="panelsInstall">Install and connect panel</button><button class="xBtn xBtnSecondary" id="panelsUpdate" type="button" disabled>Update connected display</button><p class="panelsHint">Paired USB displays reuse their saved Wi-Fi and display settings when updated.</p></form><p id="panelsSetupState" role="status"></p><progress id="panelsSetupProgress" max="100" value="0" hidden></progress><details id="panelsPairFallback"><summary>Physical code pairing · optional</summary><form id="panelsPair" class="panelsFormGrid"><label>Display<select name="panelId" id="panelsPairDevice" required></select></label><label>Physical code<input name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="off" required></label><label>Page<select name="profile">'+this.profileOptions('radio')+'</select></label><button class="xBtn">Pair display</button></form></details></details>'
   }
-  profileOptions(profile) { return [['radio','Radio console'],['team','Team status'],['alerts','Alert station']].map(([key,label]) => `<option value="${key}"${profile===key?' selected':''}>${label}</option>`).join('') }
-  bind() {
-    this.get('panelsRefresh').onclick = () => void this.refresh()
-    this.get('panelsPreviewProfile').onchange = () => this.preview(this.client.state)
-    this.get('panelsSelection').onsubmit = event => {
-      event.preventDefault()
-      try { const data = new FormData(event.currentTarget); this.client.setConfig({ unitId: Number(data.get('unitId')), transport: data.get('transport'), channel: data.get('channel') === '' ? null : Number(data.get('channel')) }); this.notice('Panel choices saved. Your displays will refresh automatically.') } catch(error) { this.notice(error.message,true) }
+  bind(){
+    this.get('panelsRefresh').onclick=()=>void this.refresh()
+    this.get('panelsAdd').onclick=()=>{this.get('panelsSetupSection').open=true;this.get('panelsSetupSection').scrollIntoView({block:'nearest'})}
+    this.get('panelsRoleRail').onclick=e=>{const b=e.target.closest('[data-role]');if(b){this.role=b.dataset.role;this.formSignature='';this.get('panelsPreviewProfile').value=this.role;this.update(this.client.state)}}
+    this.get('panelsDevices').onclick=e=>{const b=e.target.closest('[data-panel]');if(b){this.selectedId=b.dataset.panel;this.formSignature='';this.update(this.client.state)}}
+    this.get('panelsPreviewProfile').onchange=e=>{this.role=e.target.value;this.formSignature='';this.update(this.client.state)}
+    this.get('panelsSource').onchange=()=>{this.draftSource=this.get('panelsSource').value;void this.previewDraft(true)}
+    this.get('panelsAssignment').onsubmit=e=>{e.preventDefault();void this.configure()}
+    this.get('panelsSelection').onsubmit=e=>{e.preventDefault();try{const d=new FormData(e.currentTarget);this.client.setConfig({unitId:Number(d.get('unitId')),transport:d.get('transport'),channel:d.get('channel')===''?null:Number(d.get('channel'))});this.notice('Radio choices saved.')}catch(error){this.notice(error.message,true)}}
+    this.get('panelsHostPair').onsubmit=e=>{e.preventDefault();const code=e.currentTarget.elements.code.value;e.currentTarget.elements.code.value='';void this.refresh(code)}
+    this.get('panelsSetup').onsubmit=e=>void this.setup(e)
+    this.get('panelsUpdate').onclick=()=>void this.updateConnected()
+    this.get('panelsUsb').onchange=()=>this.update(this.client.state)
+    this.get('panelsPair').onsubmit=e=>void this.pair(e)
+    this.get('panelsGps').onchange=e=>{xcomPanelSources.gps(e.target.checked);this.notice(e.target.checked?'Waiting for location permission and a GPS fix.':'GPS navigation paused.')}
+    this.get('panelsColorTest').onclick=e=>void this.action(e.target,()=>this.client.manage('display-test',{panelId:this.selectedId}),'Color test started on the selected display.')
+    this.get('panelsRemove').onclick=e=>void this.action(e.target,()=>this.client.manage('remove',{panelId:this.selectedId}),'Display unpaired.')
+    this.get('panelsSavePreset').onclick=()=>{try{const value=this.formConfig();if(!value.profileName)throw new Error('Name this profile first.');const s=xcomPanelSources.readSettings();s.presets={...s.presets,[value.profileName]:value};xcomPanelSources.saveSettings(s);this.presets();this.notice('Named profile saved.')}catch(e){this.notice(e.message,true)}}
+    this.get('panelsLoadPreset').onclick=e=>void this.action(e.target,async()=>{const value=xcomPanelSources.readSettings().presets?.[this.get('panelsPreset').value];if(!value)throw new Error('Choose a saved profile.');await this.client.manage('config',{...value,panelId:this.selectedId});this.formSignature=''},'Profile applied to this display.')
+    this.get('panelsPowerFind').onclick=e=>void this.action(e.target,async()=>{const result=await xcomPanelSources.powerRequest('/api/discover',{});this.powerDevices=result.devices||[];this.options(this.get('panelsPowerDevice'),this.powerDevices.map((d,i)=>({value:String(i),label:d.label||d.name||d.address})),'Choose equipment');this.get('panelsPowerState').textContent=this.powerDevices.length+' compatible devices found.'},'Equipment discovery finished.')
+    this.get('panelsPowerConnect').onsubmit=e=>{e.preventDefault();const f=e.currentTarget,d=this.powerDevices?.[Number(f.elements.device.value)];void this.action(f.querySelector('button'),async()=>{if(f.elements.device.value===''||!d)throw new Error('Choose discovered equipment.');await xcomPanelSources.powerRequest('/api/connect',{id:d.restoredSourceId||XcomPanelPower.deviceSourceId(d.kind,d.address,d.port),source:{...d,...(f.elements.credential.value?{secret:f.elements.credential.value,...(d.credentialType==='esphome-password'?{authMode:'password',encrypted:false}:d.credentialType==='esphome-key'?{authMode:'encryption',encrypted:true}:{})}:{})}});f.elements.credential.value='';await xcomPanelSources.refreshPower(true);this.get('panelsPowerState').textContent='Connection verified. Standard readings are available in Power.'},'Power equipment connected.')}
+  }
+  selected(){return (this.client.state.panels||[]).find(p=>p.id===this.selectedId)}
+  async refresh(code){try{await this.client.refresh(code);this.notice('Displays and USB connections refreshed.')}catch(e){this.notice(e.message,true)}}
+  async action(button,run,message){button.disabled=true;try{await run();this.notice(message)}catch(e){this.notice(e.message,true)}finally{button.disabled=false;if(button.id==='panelsInstall'||button.id==='panelsUpdate')this.update(this.client.state)}}
+  async setup(event){
+    event.preventDefault();const form=event.currentTarget,data=new FormData(form),button=this.get('panelsInstall'),body={port:data.get('port'),board:data.get('board'),ssid:data.get('ssid'),password:data.get('password'),name:data.get('name'),profile:data.get('profile')}
+    const attempt={password:body.password,jobId:''};this.credentialSubmission=attempt;this.get('panelsPair').elements.profile.value=body.profile
+    await this.action(button,async()=>{const result=await this.client.manage('setup',body,accepted=>{if(this.credentialSubmission===attempt&&accepted.job?.id)attempt.jobId=accepted.job.id;this.lastSetup=accepted});this.lastSetup=result;this.update(this.client.state)},'Panel setup started. Its status confirms when the saved connection is ready.');body.password=''
+  }
+  async updateConnected(){
+    const port=this.get('panelsUsb').value,board=this.get('panelsBoard').value||'auto',cfg=this.client.getConfig()
+    if(!port||!this.client.state.panels.some(p=>p.paired&&p.ownerApp==='xcom'&&p.clientId===cfg.clientId)){this.notice('Choose the connected USB port for a display paired with this XCOM.',true);return}
+    await this.action(this.get('panelsUpdate'),async()=>{
+      const result=await this.client.setup({port,board,reuseSettings:true},accepted=>{this.lastSetup=accepted})
+      this.lastSetup=result;this.update(this.client.state)
+    },'Display update started. XCOM will confirm its saved connection after verification.')
+  }
+  async pair(event){event.preventDefault();const form=event.currentTarget,d=new FormData(form);form.elements.code.value='';await this.action(form.querySelector('button'),()=>this.client.manage('pair',{panelId:d.get('panelId'),code:d.get('code'),profile:d.get('profile'),name:this.get('panelsSetup').elements.name.value||'XCOM panel'}),'Pairing accepted. Waiting for saved settings confirmation.')}
+  formConfig(){
+    const f=this.get('panelsAssignment'),old=this.selected(),d=new FormData(f),source=(this.client.state.catalog||[]).find(s=>s.kind+':'+s.id===d.get('source')),quantity=Math.round(Number(d.get('quantity'))*1000),pages=String(d.get('pages')).split(',').map(s=>s.trim()).filter(Boolean)
+    if(!old)throw new Error('Choose an XCOM display first.')
+    if(!pages.length||new Set(pages).size!==pages.length||pages.some(p=>!xcomPanelSources.roles.includes(p)))throw new Error('Use the seven role names once each in the preferred page order.')
+    if(this.role==='supply'&&(!Number.isSafeInteger(quantity)||quantity<=0))throw new Error('Choose a positive quantity with up to three decimal places.')
+    const binding={role:this.role,sourceType:source?.kind||'',sourceId:source?.id||'',label:source?.label||'',recipientId:Number(d.get('recipient'))||0,quantity}
+    const layout={...old.layout,bindings:{...old.layout?.bindings,[this.role]:binding},labels:{...old.layout?.labels,[this.role]:String(d.get('title')||xcomPanelSources.titles[this.role])},pages}
+    const buttons=[...f.querySelectorAll('[data-action]')].filter(n=>n.checked).map(n=>{const k=n.dataset.action;return{id:k,label:f.querySelector('[data-action-label="'+k+'"]').value,color:f.querySelector('[data-action-color="'+k+'"]').value,confirm:n.dataset.confirm==='true'}})
+    // Keep each page's full lifecycle permissions when its current state changes.
+    layout.buttons={...(Array.isArray(old.layout?.buttons)?{}:old.layout?.buttons),[this.role]:buttons}
+    return{panelId:old.id,name:String(d.get('name')),profile:this.role,binding,profileName:String(d.get('profileName')||''),layout,theme:{accent:d.get('accent'),text:d.get('text'),background:d.get('background'),panel:d.get('panel')},permissions:{view:true,control:d.get('control')==='on'},alertTakeover:{enabled:d.get('priorityAlerts')==='on',minPriority:d.get('minPriority'),holdSeconds:Number(d.get('holdSeconds'))||30},display:{colorOrder:d.get('colorOrder'),invert:d.get('invert')==='auto'?'auto':d.get('invert')==='true'}}
+  }
+  async configure(){await this.action(this.get('panelsSave'),async()=>{await this.client.manage('config',this.formConfig());this.formSignature=''},'Display assignment saved.')}
+  options(select,rows,fallback){const old=select.value,sig=JSON.stringify(rows);if(select.dataset.rows===sig)return;select.dataset.rows=sig;select.innerHTML='<option value="">'+this.esc(fallback)+'</option>'+rows.map(r=>'<option value="'+this.esc(r.value)+'">'+this.esc(r.label)+'</option>').join('');if(rows.some(r=>String(r.value)===old))select.value=old;else if(rows.length===1)select.value=rows[0].value}
+  presets(){const rows=Object.keys(xcomPanelSources.readSettings().presets||{}).map(k=>({value:k,label:k}));this.options(this.get('panelsPreset'),rows,'Saved profiles')}
+  update(state){
+    this.get('panelsHostState').textContent=state.message;this.get('panelsHostState').dataset.online=String(state.connected);this.get('panelsHostPair').hidden=!state.pairingRequired
+    this.options(this.get('panelsUsb'),(state.usbPorts||[]).map(r=>({value:r.port,label:(r.description||'USB display')+' · '+r.port})),'Connect a USB display')
+    this.options(this.get('panelsBoard'),[{value:'auto',label:'Automatic · detect supported CYD'},...(state.firmware?.boards||[]).filter(r=>r.id!=='auto').map(r=>({value:r.id,label:r.label}))],'Automatic detection')
+    if(!this.get('panelsBoard').value)this.get('panelsBoard').value='auto'
+    const job=state.setupJob||this.lastSetup?.job,attempt=this.credentialSubmission
+    if(attempt?.jobId&&job?.id===attempt.jobId&&['complete','ready'].includes(job.state)){const p=this.get('panelsSetup').elements.password;if(p.value===attempt.password)p.value='';attempt.password='';this.credentialSubmission=null}
+    this.get('panelsSetupState').textContent=state.error||job?.message||(state.firmware?.available?'Bundled firmware ready.':'Repair or update the installed app to restore bundled panel firmware.')
+    this.get('panelsSetupProgress').hidden=!job||['idle','complete','ready','failed','pairing'].includes(job.state);this.get('panelsSetupProgress').value=Number(job?.progress||0)
+    this.get('panelsInstall').disabled=!state.connected||!state.firmware?.available||!!state.error||!!(job&&!['idle','complete','ready','failed'].includes(job.state))
+    const cfg=this.client.getConfig(),panels=state.panels||[],own=panels.filter(p=>p.ownerApp==='xcom'&&p.clientId===cfg.clientId&&p.paired)
+    this.get('panelsUpdate').disabled=this.get('panelsInstall').disabled||!own.length||!this.get('panelsUsb').value
+    if(!own.some(p=>p.id===this.selectedId))this.selectedId=own[0]?.id||''
+    if(!this.collapsedSetup&&own.length){this.get('panelsSetupSection').open=false;this.collapsedSetup=true}
+    this.get('panelsDevices').innerHTML=panels.map(p=>'<button type="button" class="panelsDevice'+(p.id===this.selectedId?' isSelected':'')+'" data-panel="'+this.esc(p.id)+'"'+(!own.some(o=>o.id===p.id)?' disabled':'')+'><span class="panelsDeviceDot" data-online="'+!!p.online+'"></span><strong>'+this.esc(p.name||p.id)+'</strong><small>'+this.esc(p.online?'LIVE · '+xcomPanelSources.titles[p.profile]:p.paired?'Reconnecting':'USB setup in progress')+'</small></button>').join('')||'<p class="panelsHint">Connect your first USB display below.</p>'
+    const unpaired=panels.filter(p=>!p.paired).map(p=>({value:p.id,label:p.name||p.id})),panelId=job?.panelId||this.lastSetup?.panelId
+    if(panelId&&!unpaired.some(p=>p.value===panelId)&&!panels.some(p=>p.id===panelId&&p.paired))unpaired.push({value:panelId,label:'New USB display'})
+    this.options(this.get('panelsPairDevice'),unpaired,'Choose display')
+    const people=(globalThis.xcomListRosterMembers?.()||[]).map(p=>({value:String(p.unitId),label:p.label+' · U'+p.unitId}))
+    this.options(this.get('panelsPerson'),people,'Choose your sending identity');this.options(this.get('panelsRecipient'),people,'Team / channel')
+    if(!this.get('panelsSelection').contains(document.activeElement)){this.get('panelsPerson').value=String(cfg.unitId||'');this.get('panelsTransport').value=cfg.transport;this.get('panelsChannel').value=cfg.channel??''}
+    this.get('panelsGps').checked=!!xcomPanelSources.readSettings().gpsEnabled;this.get('panelsGpsState').textContent=xcomPanelSources.fix()?'Current GPS fix ready':'Navigation uses current GPS after permission is accepted.'
+    const panel=this.selected(),form=this.get('panelsAssignment')
+    this.get('panelsSelectedName').textContent=panel?.name||'Choose a display';this.get('panelsRoleLabel').textContent=xcomPanelSources.titles[this.role]+' / SOURCE ASSIGNMENT';this.get('panelsSelectedStatus').textContent=panel?(panel.online?'Connected · ':'Reconnecting · ')+(panel.lastSeen?'Last seen '+new Date(panel.lastSeen).toLocaleTimeString():'Waiting for link'):'Install a USB display to save its assignment.'
+    form.querySelectorAll('button,input,select').forEach(n=>n.disabled=!panel)
+    this.root.querySelectorAll('[data-role]').forEach(n=>n.classList.toggle('isActive',n.dataset.role===this.role))
+    const catalog=state.catalog||[],sources=catalog.filter(s=>s.role===this.role),binding=xcomPanelSources.bindingFor(panel,this.role)||{},signature=JSON.stringify([panel?.id,this.role,panel?.layout,panel?.binding,panel?.buttons,panel?.theme,panel?.permissions,panel?.profileName,sources.map(s=>s.kind+':'+s.id),xcomPanelsContract.context().key])
+    this.options(this.get('panelsSource'),sources.map(s=>({value:s.kind+':'+s.id,label:s.label})),'Automatic / first available')
+    if(this.formSignature!==signature&&!form.contains(document.activeElement)){
+      this.formSignature=signature;this.draftSource=null
+      const f=form.elements;f.name.value=panel?.name||'';f.title.value=panel?.layout?.labels?.[this.role]||xcomPanelSources.titles[this.role];f.source.value=binding.sourceType?binding.sourceType+':'+binding.sourceId:'';f.recipient.value=String(binding.recipientId||'');f.quantity.value=(binding.quantity||1000)/1000;f.profileName.value=panel?.profileName||''
+      for(const [k,v]of Object.entries({accent:'#62edd8',text:'#dff6f0',background:'#08100f',panel:'#101a19'}))f[k].value=panel?.theme?.[k]||v
+      f.pages.value=(panel?.layout?.pages||xcomPanelSources.roles).join(',');f.control.checked=panel?.permissions?.control!==false;f.priorityAlerts.checked=panel?.alertTakeover?.enabled||false;f.minPriority.value=panel?.alertTakeover?.minPriority||'warning';f.holdSeconds.value=panel?.alertTakeover?.holdSeconds||30;f.colorOrder.value=panel?.display?.colorOrder||'auto';f.invert.value=String(panel?.display?.invert??'auto')
+      void this.previewDraft(true)
     }
-    this.get('panelsHostPair').onsubmit = event => {
-      event.preventDefault(); const form = event.currentTarget, code = form.elements.code.value; form.elements.code.value = ''; void this.refresh(code)
-    }
-    this.get('panelsSetup').onsubmit = event => void this.setup(event)
-    this.get('panelsPair').onsubmit = event => void this.pair(event)
-    this.get('panelsDevices').onsubmit = event => void this.configure(event)
-    this.get('panelsDevices').onclick = event => {
-      const button = event.target.closest('[data-unpair]'); if (!button) return
-      void this.action(button, () => this.client.manage('remove', { panelId: button.dataset.unpair }), 'Display unpaired. Connect it by USB to pair again.')
-    }
+    if(this.role==='power'||this.role==='navigation')this.get('panelsSelection').parentElement.open=false;this.get('panelsRecipientLabel').hidden=!['radio','navigation'].includes(this.role);this.get('panelsQuantityLabel').hidden=this.role!=='supply'
+    this.get('panelsSourceHint').textContent={radio:'Replies use your selected XCOM identity and connected radio route.',team:'Reported check-in and position ages stay tied to each person.',dispatch:'Task acknowledgement and status update the original XCOM record.',alerts:'Acknowledge the exact observed alert. Local acknowledgements are labeled.',power:'Standard sensor measurements bind automatically. Switch selects the displayed equipment.',navigation:'Choose a saved destination. Direction and distance use current app GPS.',supply:'Touch quantities commit signed inventory transactions with current-version checks.'}[this.role]
+    this.presets();this.preview(state)
   }
-  async refresh(code) { try { await this.client.refresh(code); this.notice('Displays and USB connections refreshed.') } catch(error) { this.notice(error.message,true) } }
-  async action(button, run, message) {
-    button.disabled = true
-    try { await run(); this.notice(message) } catch(error) { this.notice(error.message,true) } finally { button.disabled = false; if (button.id === 'panelsInstall') this.update(this.client.state) }
+  async previewDraft(actions=false){
+    const panel=this.selected(),all=this.client.state.catalog||[],selected=all.find(s=>s.kind+':'+s.id===this.get('panelsSource').value),binding={...(xcomPanelSources.bindingFor(panel,this.role)||{}),role:this.role,sourceType:selected?.kind||'',sourceId:selected?.id||'',label:selected?.label||''},draft={...panel,permissions:{...panel?.permissions,control:true},buttons:undefined,layout:{...panel?.layout,bindings:{...panel?.layout?.bindings,[this.role]:binding},buttons:undefined}}
+    const frames=await xcomPanelSources.build(xcomPanelsContract.context(),draft,all);this.draftFrame=frames[this.role];this.currentButtons=xcomPanelSources.actionChoices(this.role)
+    if(actions){const configured=panel?.layout?.buttons?.[this.role]||panel?.buttons||(Array.isArray(panel?.layout?.buttons)?panel.layout.buttons:undefined);this.get('panelsActionChoices').innerHTML=this.currentButtons.map(b=>{const c=configured?.find(c=>c.id===b.baseId||c.id===b.id);return'<div class="panelsActionRow"><label class="panelsCheckbox"><input type="checkbox" data-action="'+b.baseId+'" data-confirm="'+!!b.confirm+'"'+(!configured||c?' checked':'')+'>'+this.esc(b.label)+'</label><input aria-label="Button label" maxlength="24" data-action-label="'+b.baseId+'" value="'+this.esc(c?.label||b.label)+'"><input aria-label="Button color" type="color" data-action-color="'+b.baseId+'" value="'+this.esc(c?.color||'#62edd8')+'"></div>'}).join('')||'<p class="panelsHint">Available actions appear when the selected record and connection are ready.</p>'}
+    this.preview(this.client.state)
   }
-  async setup(event) {
-    event.preventDefault(); const form = event.currentTarget, data = new FormData(form), button = this.get('panelsInstall')
-    const body = { port: data.get('port'), board: data.get('board'), ssid: data.get('ssid'), password: data.get('password'), name: data.get('name'), profile: data.get('profile') }
-    const attempt = { password: body.password, previousJobId: this.client.state.setupJob?.id || '', jobId: '' }
-    this.credentialSubmission = attempt
-    this.get('panelsPair').elements.profile.value = body.profile
-    await this.action(button, async () => {
-      const result = await this.client.manage('setup', body, accepted => {
-        if (this.credentialSubmission === attempt && accepted.job?.id) attempt.jobId = accepted.job.id
-        this.lastSetup = accepted
-      })
-      this.lastSetup = result; this.update(this.client.state)
-    }, 'Panel setup started. Its status below confirms when the saved connection is ready.')
-    body.password = ''
-  }
-  async pair(event) {
-    event.preventDefault(); const form = event.currentTarget, data = new FormData(form), button = form.querySelector('button')
-    form.elements.code.value = ''
-    await this.action(button, () => this.client.manage('pair', { panelId: data.get('panelId'), code: data.get('code'), profile: data.get('profile'), name: this.get('panelsSetup').elements.name.value || 'XCOM panel' }), 'Pairing accepted. Waiting for the display to verify its saved connection.')
-  }
-  async configure(event) {
-    event.preventDefault(); const form = event.target.closest('[data-panel]'); if (!form) return
-    const data = new FormData(form)
-    await this.action(form.querySelector('[type=submit]'), () => this.client.manage('config', { panelId: form.dataset.panel, name: data.get('name'), profile: data.get('profile'), permissions: { view: true, control: data.get('control') === 'on' } }), 'Display changes saved.')
-  }
-  options(select, rows, fallback) {
-    const old = select.value, signature = JSON.stringify(rows)
-    if (select.dataset.rows === signature) return
-    select.dataset.rows = signature; select.innerHTML = `<option value="">${this.esc(fallback)}</option>` + rows.map(row => `<option value="${this.esc(row.value)}">${this.esc(row.label)}</option>`).join('')
-    if (rows.some(row => String(row.value) === old)) select.value = old
-    else if (rows.length === 1) select.value = rows[0].value
-  }
-  update(state) {
-    this.get('panelsHostState').textContent = state.message
-    this.get('panelsHostState').dataset.online = String(state.connected)
-    this.get('panelsHostPair').hidden = !state.pairingRequired
-    this.options(this.get('panelsUsb'), (state.usbPorts || []).map(row => ({ value: row.port, label: (row.description || 'USB display') + ' · ' + row.port })), 'Connect a USB display, then Find panels')
-    this.options(this.get('panelsBoard'), (state.firmware?.boards || []).map(row => ({ value: row.id, label: row.label })), 'Choose your display board')
-    const job = state.setupJob || this.lastSetup?.job
-    const attempt = this.credentialSubmission
-    if (attempt?.jobId && job?.id === attempt.jobId && ['complete','ready'].includes(job.state)) {
-      const password = this.get('panelsSetup').elements.password
-      // The trusted host has verified saved device settings. An operator may
-      // already be typing another setup, so clear only this job's original value.
-      if (password.value === attempt.password) password.value = ''
-      attempt.password = ''; this.credentialSubmission = null
-    }
-    this.get('panelsSetupState').textContent = state.error || job?.message || (state.firmware?.available ? 'Bundled firmware is ready.' : 'The installed panel firmware is unavailable. Repair or update the installed app, then Find panels.')
-    this.get('panelsSetupProgress').hidden = !job || ['idle','complete','failed','pairing'].includes(job.state)
-    this.get('panelsSetupProgress').value = Number(job?.progress || 0)
-    this.get('panelsInstall').disabled = !state.connected || !state.firmware?.available || !!state.error || !!(job && !['idle','complete','failed'].includes(job.state))
-    const panels = Array.isArray(state.panels) ? state.panels : []
-    const unpaired = panels.filter(row => !row.paired).map(row => ({ value: row.id, label: row.name || row.id }))
-    const panelId = job?.panelId || this.lastSetup?.panelId
-    if (panelId && !unpaired.some(row => row.value === panelId) && !panels.some(row => row.id === panelId && row.paired)) unpaired.push({ value: panelId, label: 'New USB panel' })
-    this.options(this.get('panelsPairDevice'), unpaired, 'Choose the display')
-    const cfg = this.client.getConfig()
-    this.options(this.get('panelsPerson'), (globalThis.xcomListRosterMembers?.() || []).map(row => ({ value: String(row.unitId), label: row.label + ' · U' + row.unitId })), 'Choose a roster person')
-    if (!this.get('panelsSelection').contains(document.activeElement)) { this.get('panelsPerson').value = String(cfg.unitId || ''); this.get('panelsTransport').value = cfg.transport; this.get('panelsChannel').value = cfg.channel ?? '' }
-    const devices = this.get('panelsDevices')
-    if (!devices.contains(document.activeElement)) devices.innerHTML = panels.length ? panels.map(row => {
-      const own = row.ownerApp === 'xcom' && row.clientId === cfg.clientId
-      return `<form class="panelsDevice" data-panel="${this.esc(row.id)}"><div><strong>${this.esc(row.name || row.id)}</strong><span class="panelsPill">${row.online ? 'Online' : 'Reconnecting'}${row.paired ? '' : ' · Awaiting pairing'}</span><small>${row.lastSeen ? 'Last seen ' + this.esc(new Date(row.lastSeen).toLocaleString()) : 'Waiting for first connection'}</small></div>${own && row.paired ? `<label>Name<input name="name" value="${this.esc(row.name)}" maxlength="60" required></label><label>Role<select name="profile">${this.profileOptions(row.profile)}</select></label><label class="panelsCheckbox"><input name="control" type="checkbox"${row.permissions?.control !== false ? ' checked' : ''}>Touch control</label><div><button class="xBtn xBtnSecondary" type="submit">Save display</button><button class="xBtn xBtnSecondary" type="button" data-unpair="${this.esc(row.id)}">Unpair</button></div>` : `<p>${row.paired ? this.esc(row.ownerApp?.toUpperCase() || 'Another app') + ' manages this display.' : 'The app is confirming the USB display. Optional code pairing is available above.'}</p>`}</form>`
-    }).join('') : '<p>Connected panels will appear here. Start with the USB setup above.</p>'
-    this.preview(state)
-  }
-  preview(state) {
-    const role = this.get('panelsPreviewProfile').value, frame = state.frames?.[role]
-    this.get('panelsPreview').innerHTML = frame ? `<strong>${this.esc(frame.title)}</strong>${frame.lines.map(row => `<div class="panelsScreenRow" data-tone="${this.esc(row.tone || '')}"><span>${this.esc(row.label)}</span><b>${this.esc(row.value)}</b></div>`).join('')}<div class="panelsScreenButtons">${frame.buttons.map(button => `<span>${this.esc(button.label)}</span>`).join('')}</div>` : '<strong>Panel preview</strong><p>Connecting to the panel host…</p>'
+  preview(state){
+    const panel=this.selected(),frame=this.draftSource?this.draftFrame:state.panelFrames?.[panel?.id]?.frames?.[this.role]||state.frames?.[this.role]||this.draftFrame,root=this.get('panelsPreview')
+    if(!frame){root.innerHTML='<strong>MISSION PANEL</strong><p>Waiting for live records…</p>';return}
+    root.style.setProperty('--panel-accent',panel?.theme?.accent||'#62edd8');root.style.setProperty('--panel-text',panel?.theme?.text||'#dff6f0');root.style.setProperty('--panel-bg',panel?.theme?.background||'#08100f')
+    const metric=frame.metric?'<div class="panelsMetric"><small>'+this.esc(frame.metric.label)+'</small><strong>'+this.esc(frame.metric.value)+'<em>'+this.esc(frame.metric.unit)+'</em></strong></div>':''
+    const nav=frame.bearing?'<div class="panelsNavigation"><span style="transform:rotate('+Number(frame.bearing.degrees)+'deg)">↑</span><strong>'+Math.round(frame.bearing.distance)+' m</strong><small>'+Math.round(frame.bearing.degrees)+'° true</small></div>':''
+    const values=frame.trend?.values||[],min=Math.min(...values),max=Math.max(...values),points=values.map((v,i)=>(i/(values.length-1||1)*280)+','+(40-(v-min)/(max-min||1)*35)).join(' ')
+    root.innerHTML='<div class="panelsScreenHeader"><b>'+this.esc(frame.title)+'</b><span>LAN '+(panel?.online?'●':'○')+'</span></div>'+metric+nav+(values.length>1?'<svg viewBox="0 0 280 45" class="panelsTrend" aria-label="Observed measurement trend"><polyline points="'+points+'"/></svg>':'')+frame.lines.map(r=>'<div class="panelsScreenRow" data-tone="'+this.esc(r.tone||'')+'"><span>'+this.esc(r.label)+'</span><b>'+this.esc(r.value)+'</b></div>').join('')+(frame.actionResult?'<p class="panelsActionResult">'+this.esc(frame.actionResult.state)+' · '+this.esc(frame.actionResult.message)+'</p>':'')+'<div class="panelsScreenButtons">'+frame.buttons.map(b=>'<span style="border-color:'+this.esc(/^#[a-f0-9]{6}$/i.test(b.color||'')?b.color:'#62edd8')+'">'+this.esc(b.label)+'</span>').join('')+'</div><footer>'+this.esc(frame.updatedAt?'RECORD '+new Date(frame.updatedAt).toLocaleTimeString():'RECORD TIME UNKNOWN')+' · ◀ PAGE ▶</footer>'
   }
 }
-globalThis.PanelsModule = PanelsModule
+globalThis.PanelsModule=PanelsModule
+

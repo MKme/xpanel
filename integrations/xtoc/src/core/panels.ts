@@ -3,14 +3,16 @@ import { fetchHelperResponse } from './helperFetch'
 import { sha256 } from '@noble/hashes/sha2.js'
 import { getTransportProfile } from './settings'
 import { buildPanelFrames, selectPanelAttention, teamPanelAttention, validatePanelCommand } from './panelsModel'
-import type { PanelAttention, PanelCommand, PanelFrame, PanelFrames, PanelProfile, PanelSettings } from './panelsModel'
-export type { PanelCommand, PanelFrame, PanelProfile, PanelSettings } from './panelsModel'
+import type { PanelAttention, PanelCommand, PanelConfiguration, PanelFrame, PanelFrames, PanelProfile, PanelSettings } from './panelsModel'
+import type { PanelData, PanelSourceChoice } from './panelsData'
+export type { PanelBinding, PanelButton, PanelCommand, PanelConfiguration, PanelFrame, PanelLayout, PanelProfile, PanelSettings, PanelTheme } from './panelsModel'
+export { PANEL_PROFILES, PANEL_THEME } from './panelsModel'
 
 export type PanelPermissions = { view: boolean; control: boolean }
-export type PanelDevice = { id: string; name: string; profile: PanelProfile; ownerApp: 'xtoc' | 'xcom'; clientId: string; online: boolean; lastSeen?: number; paired: boolean; frame?: PanelFrame; permissions?: PanelPermissions }
+export type PanelDevice = PanelConfiguration & { id: string; name: string; profile: PanelProfile; ownerApp: 'xtoc' | 'xcom'; clientId: string; online: boolean; lastSeen?: number; paired: boolean; frame?: PanelFrame; permissions?: PanelPermissions; detectedController?: string }
 export type PanelSetupJob = { id?: string; state: string; step?: string; message: string; progress?: number; panelId?: string; pairCode?: string }
 export type PanelHostStatus = { ok: boolean; hostId: string; panels: PanelDevice[]; usbPorts: { port: string; description: string; vid?: number; pid?: number }[]; firmware: { available: boolean; version?: string; boards: { id: string; label: string }[] }; addresses?: string[]; tlsPort?: number; setupJob?: PanelSetupJob; error?: string }
-export type PanelsState = { status?: PanelHostStatus; frames?: PanelFrames; error: string; projectionError: string; publisherError: string; pairingRequired: boolean; connected: boolean; lastAction: string }
+export type PanelsState = { status?: PanelHostStatus; frames?: PanelFrames; panelFrames?: Record<string, PanelFrames>; sources?: PanelSourceChoice[]; error: string; projectionError: string; publisherError: string; pairingRequired: boolean; connected: boolean; lastAction: string }
 const PREFIX = 'xtoc.panels.'
 const SESSION_KEY = 'xtoc.secret.panels.session'
 const listeners = new Set<() => void>()
@@ -26,6 +28,8 @@ class PanelRequestError extends Error {
   constructor(message: string, status: number) { super(message); this.status = status }
 }
 let targets = new Map<string, { kind: 'reply' | 'alert'; id: string; destination?: number }>()
+let panelData: PanelData | undefined
+let sourceFrames: PanelFrames | undefined
 const notify = () => { for (const listener of listeners) listener() }
 function randomId(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(16))
@@ -35,6 +39,7 @@ function randomId(): string {
 }
 export const getPanelsState = () => state
 export const subscribePanels = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener) } }
+export async function previewPanelConfiguration(config: PanelConfiguration): Promise<PanelFrames | undefined> { return panelData && sourceFrames ? (await import('./panelsData')).projectPanelData(sourceFrames, panelData, config) : state.frames }
 export function panelClientId(): string {
   let id = localStorage.getItem(`${PREFIX}clientId`)
   if (!id) { id = randomId(); localStorage.setItem(`${PREFIX}clientId`, id) }
@@ -90,21 +95,27 @@ export async function refreshPanels(): Promise<void> {
   state = { ...state, status, connected: !status.error, error: status.error || '', pairingRequired: false }; notify()
   if (status.error) throw new Error(status.error)
 }
-export async function setupPanel(input: { port: string; board: string; ssid: string; password: string; name: string; profile?: PanelProfile }): Promise<void> {
+export async function setupPanel(input: { port: string; board: string; ssid: string; password: string; name: string; profile?: PanelProfile; reuseSettings?: false } | { port: string; board?: string; reuseSettings: true; panelId?: string }): Promise<void> {
   await connectPanels()
-  const result = await request<{ ok: true; job: PanelSetupJob; panelId?: string; pairCode?: string }>('setup', { ...input, app: 'xtoc', clientId: panelClientId() })
+  const result = await request<{ ok: true; job: PanelSetupJob; panelId?: string; pairCode?: string }>('setup', { ...(input.reuseSettings ? { board: 'auto' } : {}), ...input, app: 'xtoc', clientId: panelClientId() })
   if (state.status) state = { ...state, status: { ...state.status, setupJob: { ...result.job, ...(result.panelId ? { panelId: result.panelId } : {}), ...(result.pairCode ? { pairCode: result.pairCode } : {}) } } }
   notify()
 }
-export async function configurePanel(panel: { panelId: string; profile: PanelProfile; name: string; code?: string; permissions?: PanelPermissions }): Promise<void> {
+export async function configurePanel(panel: PanelConfiguration & { panelId: string; profile: PanelProfile; name: string; code?: string; permissions?: PanelPermissions }): Promise<void> {
   await connectPanels()
-  await request(panel.code ? 'pair' : 'config', { ...panel, app: 'xtoc', clientId: panelClientId() })
+  const binding = (value: NonNullable<PanelConfiguration['binding']>) => ({ ...value, ...(value.label ? { label: value.label.slice(0, 80) } : {}) })
+  const configured = { ...panel, ...(panel.binding ? { binding: binding(panel.binding) } : {}), ...(panel.layout ? { layout: { ...panel.layout, ...(panel.layout.bindings ? { bindings: Object.fromEntries(Object.entries(panel.layout.bindings).map(([role, value]) => [role, binding(value)])) } : {}) } } : {}) }
+  await request(panel.code ? 'pair' : 'config', { ...configured, app: 'xtoc', clientId: panelClientId() })
   await refreshPanels()
 }
+export async function testPanelDisplay(panelId: string): Promise<void> { await connectPanels(); await request('display-test', { panelId }) }
+export type PanelPreset = PanelConfiguration & { name: string; profile: PanelProfile }
+export function loadPanelPresets(): PanelPreset[] { try { const saved = JSON.parse(localStorage.getItem(`${PREFIX}profiles`) || '[]'); return Array.isArray(saved) ? saved.filter(value => value && typeof value.name === 'string' && ['radio', 'team', 'dispatch', 'alerts', 'power', 'navigation', 'supply'].includes(value.profile)).slice(0, 30) : [] } catch { return [] } }
+export function savePanelPreset(preset: PanelPreset): void { const value = { ...preset, name: preset.name.trim().slice(0, 48) }; if (!value.name) throw new Error('Name this saved display profile.'); const presets = loadPanelPresets().filter(item => item.name !== value.name); localStorage.setItem(`${PREFIX}profiles`, JSON.stringify([value, ...presets].slice(0, 30))); notify() }
+export function deletePanelPreset(name: string): void { localStorage.setItem(`${PREFIX}profiles`, JSON.stringify(loadPanelPresets().filter(item => item.name !== name))); notify() }
 export async function removePanel(panelId: string): Promise<void> { await connectPanels(); await request('remove', { panelId }); await refreshPanels() }
 export async function allowPanelLocation(): Promise<void> {
-  if (!navigator.geolocation) throw new Error('Open XTOC in a browser with device location support.')
-  await new Promise<GeolocationPosition>((resolve, reject) => navigator.geolocation.getCurrentPosition(resolve, reject, { enableHighAccuracy: true, timeout: 12000, maximumAge: 30000 }))
+  await (await import('./panelsData')).requestDisplayPosition(true)
 }
 async function actionKey(prefix: string, id: string): Promise<string> {
   // A fixed-size reference identifies the exact displayed source without sending its metadata.
@@ -139,7 +150,7 @@ async function projectFrames(): Promise<PanelFrames> {
   const attention: PanelAttention[] = teamPanelAttention(members)
   for (const metadata of alerts) {
     const ackAction = await actionKey('alerts:ack', metadata.correlationId)
-    attention.push({ label: metadata.label || 'Rayhunter', message: metadata.message, severity: metadata.severity, receivedAt: metadata.receivedAt, acknowledged: !!metadata.localAcknowledgedAt, test: metadata.test, ackAction,
+    attention.push({ label: metadata.label || 'Rayhunter', message: metadata.message, severity: metadata.severity, receivedAt: metadata.receivedAt, acknowledged: !!metadata.localAcknowledgedAt, test: metadata.test, ackAction, record: { kind: 'rayhunter-alert', id: metadata.correlationId, revision: (await import('./mcpRecordRevision')).mcpRecordRevision(metadata) },
       category: 'Rayhunter', needsAttention: !metadata.localAcknowledgedAt && !metadata.test, priority: metadata.test ? 5 : metadata.localAcknowledgedAt ? 10 : metadata.severity === 'High' ? 80 : 70 })
     currentTargets.set(ackAction, { kind: 'alert', id: metadata.correlationId })
   }
@@ -154,20 +165,28 @@ async function projectFrames(): Promise<PanelFrames> {
         at = decoded.t || at
       } catch { /* The stored hit remains discoverable through its source module. */ }
     }
-    attention.push({ label, message: text, severity: 'Medium', receivedAt: at, acknowledged: false, test: false, category: 'Intel Hit', statusLabel: 'Received Intel Hit', timeLabel: 'Reported', priority: 40, needsAttention: true, openAction: 'intel:open', openLabel: 'Open Intel' })
+    attention.push({ label, message: text, severity: 'Medium', receivedAt: at, acknowledged: false, test: false, category: 'Intel Hit', statusLabel: 'Received Intel Hit', timeLabel: 'Reported', priority: 40, needsAttention: true, openAction: 'intel:open', openLabel: 'Open Intel', record: { kind: 'event', id: record.key, revision: (await import('./mcpRecordRevision')).mcpRecordRevision(record) } })
   }
   const { readTriggerObservations } = await import('./triggerObservation')
-  for (const observed of readTriggerObservations().filter(item => item.status === 'matched')) attention.push({ label: observed.name, message: observed.reason, severity: 'Medium', receivedAt: observed.sourceAt || observed.evaluatedAt, acknowledged: false, test: false, category: 'Trigger matched', statusLabel: 'Condition matched', timeLabel: 'Observed', priority: 60, needsAttention: true, openAction: 'triggers:open', openLabel: 'Open Triggers' })
+  for (const observed of readTriggerObservations().filter(item => item.status === 'matched')) attention.push({ label: observed.name, message: observed.reason, severity: 'Medium', receivedAt: observed.sourceAt || observed.evaluatedAt, acknowledged: false, test: false, category: 'Trigger matched', statusLabel: 'Condition matched', timeLabel: 'Observed', priority: 60, needsAttention: true, openAction: 'triggers:open', openLabel: 'Open Triggers', record: { kind: 'trigger', id: observed.triggerId } })
   const alert = selectPanelAttention(attention)
   const lan = xtocHaLow.getState(), mesh = xtocMesh.getState(), reticulum = xtocReticulum.getState()
   const connected = settings.adapter === 'halow' ? lan.status.connected : settings.adapter === 'reticulum' ? reticulum.status.connected : mesh.status.connected && mesh.status.driver === settings.adapter
   const transportLabel = settings.adapter === 'halow' ? 'MANET' : settings.adapter === 'reticulum' ? 'Reticulum' : `${settings.adapter === 'meshtastic' ? 'Meshtastic' : 'MeshCore'} CH ${mesh.config[settings.adapter].channel ?? 0}`
   const frames = buildPanelFrames({ now: Date.now(), teamName: getTeamDisplayName(), connected, transportLabel, senderLabel: sender?.label || (sender ? `U${sender.unitId}` : undefined), message, members, selectedUnitId: settings.teamUnitId, alert, alertCount: attention.filter(item => item.needsAttention).length })
+  if (latest) frames.radio.record = { kind: 'message', id: latest.key, revision: (await import('./mcpRecordRevision')).mcpRecordRevision(latest) }
+  const dataModule = await import('./panelsData')
+  sourceFrames = frames
+  panelData = await dataModule.loadPanelData(getPanelSettings())
+  panelData.attention = [...attention, ...dataModule.powerPanelAttention(panelData.power, panelData.now)]
+  panelData.choices.push(...panelData.attention.flatMap(item => item.record ? [{ role: 'alerts' as const, sourceType: item.record.kind, sourceId: item.record.id, label: `${item.category || 'Alert'} · ${item.label}` }] : []))
+  const panelFrames = Object.fromEntries((state.status?.panels || []).filter(panel => panel.paired && panel.ownerApp === 'xtoc' && panel.clientId === panelClientId()).map(panel => [panel.id, dataModule.projectPanelData(frames, panelData!, panel)]))
+  state = { ...state, sources: panelData.choices, panelFrames }; notify()
   targets = currentTargets
-  return frames
+  return dataModule.projectPanelData(frames, panelData)
 }
 
-type CommandReceipt = { id: string; ok: boolean; message: string; state: 'running' | 'done'; at: number; reportedAt?: number }
+type CommandReceipt = { id: string; ok: boolean; message: string; state: 'running' | 'done'; at: number; reportedAt?: number; panelId?: string; profile?: PanelProfile; outboxId?: string; outboxIds?: string[] }
 type Lease = { id: string; owner: string; until: number; version?: number }
 let journal: Promise<IDBDatabase> | undefined
 function database(): Promise<IDBDatabase> {
@@ -205,7 +224,7 @@ async function saveReceipt(receipt: CommandReceipt): Promise<void> {
   await new Promise<void>((resolve, reject) => { const tx = db.transaction('receipts', 'readwrite'); tx.objectStore('receipts').put(receipt); tx.oncomplete = () => resolve(); tx.onerror = () => reject(tx.error); tx.onabort = () => reject(tx.error) })
 }
 async function reportReceipt(receipt: CommandReceipt): Promise<void> {
-  try { await request('result', { id: receipt.id, clientId: panelClientId(), ok: receipt.ok, message: receipt.message }) }
+  try { await request('result', { id: receipt.id, clientId: panelClientId(), ok: receipt.ok, message: receipt.message, ...(receipt.outboxId ? { outboxId: receipt.outboxId } : {}) }) }
   catch (error) { if (!(error instanceof PanelRequestError) || error.status !== 404) throw error }
   await saveReceipt({ ...receipt, reportedAt: Date.now() })
 }
@@ -217,18 +236,47 @@ async function flushPendingResults(): Promise<void> {
   })
   for (const receipt of receipts) if (receipt.state === 'done' && !receipt.reportedAt) await reportReceipt(receipt)
 }
-async function executeCommand(command: PanelCommand, frames: PanelFrames): Promise<string> {
+async function decoratePanelResults(_overview: PanelFrames, panelFrames: Record<string, PanelFrames>): Promise<void> {
+  const db = await database()
+  const receipts = await new Promise<CommandReceipt[]>((resolve, reject) => { const tx = db.transaction('receipts', 'readonly'), read = tx.objectStore('receipts').getAll(); read.onsuccess = () => resolve(read.result); read.onerror = () => reject(read.error) })
+  const { getDeliveryOrder } = await import('./db')
+  for (const [panelId, frames] of Object.entries(panelFrames)) {
+    for (const profile of Object.keys(frames) as PanelProfile[]) {
+      const receipt = receipts.filter(value => value.panelId === panelId && value.profile === profile && value.state === 'done').sort((a, b) => b.at - a.at)[0]
+      if (!receipt) continue
+      const milestones: Record<string, number> = { queued: 0, dispatching: 20, transmitted: 50, 'bearer-acknowledged': 75, 'operator-acknowledged': 100 }
+      const orders = (await Promise.all((receipt.outboxIds || (receipt.outboxId ? [receipt.outboxId] : [])).map(id => getDeliveryOrder(id)))).filter(value => !!value)
+      const order = orders[0], states = orders.flatMap(value => value.recipients.map(recipient => recipient.state)), failure = states.find(value => ['failed', 'expired', 'cancelled'].includes(value))
+      const delivery = failure || states.sort((a, b) => (milestones[a] ?? -1) - (milestones[b] ?? -1))[0]
+      frames[profile].actionResult = { state: delivery || (receipt.ok ? 'complete' : 'failed'), message: delivery ? `${order!.title} · ${delivery.replaceAll('-', ' ')}${orders.length > 1 ? ` · ${orders.length} parts` : ''}` : receipt.message, at: Math.max(receipt.at, ...orders.map(value => value.updatedAt)), commandId: receipt.id, ...(receipt.outboxId ? { outboxId: receipt.outboxId } : {}) }
+      if (delivery && milestones[delivery] !== undefined) frames[profile].progress = { value: milestones[delivery], label: delivery.replaceAll('-', ' ') }
+    }
+  }
+}
+async function executeCommand(command: PanelCommand, frames: PanelFrames): Promise<{ message: string; outboxId?: string; outboxIds?: string[] }> {
   validatePanelCommand(command, frames)
+  const panel = state.status?.panels.find(value => value.id === command.panelId)
+  if (panel && panel.permissions?.control === false) throw new Error('Touchscreen actions are disabled for this display.')
+  if (panelData) {
+    const effect = await (await import('./panelsData')).executePanelDataAction(command, panelData, getPanelSettings(), panel)
+    if (effect) {
+      if (effect.binding) {
+        if (!panel) throw new Error('Reconnect the paired display before changing its selection.')
+        await configurePanel({ panelId: panel.id, name: panel.name, profile: command.profile, binding: effect.binding, layout: { ...panel.layout, bindings: { ...panel.layout?.bindings, [command.profile]: effect.binding } } })
+      }
+      return effect
+    }
+  }
   if (command.action.endsWith(':open')) {
     const path = command.action === 'team:open' ? '/team' : command.action === 'intel:open' ? '/intel' : command.action === 'triggers:open' ? '/triggers' : command.profile === 'radio' ? '/comms' : command.profile === 'team' ? '/team' : '/sensors'
     window.dispatchEvent(new CustomEvent('xtoc:panel-open', { detail: { path } }))
-    return 'Opened in XTOC.'
+    return { message: 'Opened in XTOC.' }
   }
   const target = targets.get(command.action)
   if (target?.kind === 'alert') {
     const { acknowledgeRayhunterLocally } = await import('./sensors/rayhunter')
     await acknowledgeRayhunterLocally(target.id)
-    return 'Alert acknowledged locally in XTOC.'
+    return { message: 'Alert acknowledged locally in XTOC.' }
   }
   const settings = getPanelSettings(), { listMembers } = await import('./db')
   const sender = (await listMembers()).find(member => member.unitId === settings.senderUnitId)
@@ -238,21 +286,24 @@ async function executeCommand(command: PanelCommand, frames: PanelFrames): Promi
   const { makeCheckinLocClearPacket, makeMessageClearPacket } = await import('./packet')
   let payload: string
   if (command.action === 'radio:checkin') {
-    if ((await navigator.permissions?.query({ name: 'geolocation' }).catch(() => undefined))?.state !== 'granted') throw new Error('Open Panels and choose Allow location for check-ins first.')
-    const location = await new Promise<GeolocationPosition>((resolve, reject) => navigator.geolocation.getCurrentPosition(resolve, reject, { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 }))
-    payload = makeCheckinLocClearPacket({ unitId: sender.unitId, lat: location.coords.latitude, lon: location.coords.longitude, status: 0, t: location.timestamp })
+    const location = await (await import('./panelsData')).requestDisplayPosition()
+    payload = makeCheckinLocClearPacket({ unitId: sender.unitId, lat: location.lat, lon: location.lon, status: 0, t: location.at })
   } else if (target?.kind === 'reply' && target.destination) {
     payload = makeMessageClearPacket({ src: sender.unitId, dst: target.destination, prec: 'R', msgType: 0, t: Date.now(), subject: 'Received', text: 'Received.' })
   } else throw new Error('This panel action is unavailable. Refresh the display.')
   await composerDeliveryOutbox.enqueue([{ id: `panels-${command.id}`, payload, route, source: { module: 'panels', record: command.id, routeKey: JSON.stringify(route) }, title: command.action === 'radio:checkin' ? `${sender.label} · Check in OK` : `${sender.label} · Received` }])
-  return 'Saved to delivery history and queued for the selected connection.'
+  return { message: 'Saved to delivery history and queued for the selected connection.', outboxId: `panels-${command.id}` }
 }
 async function processCommand(command: PanelCommand, frames: PanelFrames): Promise<void> {
   let receipt = await reserveCommand(command)
-  if (receipt?.state === 'running') { receipt = { ...receipt, state: 'done' }; await saveReceipt(receipt) }
+  if (receipt?.state === 'running') {
+    const orders = (await (await import('./db')).listDeliveryOrders(Number.MAX_SAFE_INTEGER)).filter(value => value.id === `panels-${command.id}` || value.id.startsWith(`panels-${command.id}-part`)), order = orders[0]
+    const event = order ? undefined : (await (await import('./inventory/store')).inventoryStore().read()).events.find(value => 'note' in value.operation && value.operation.note.includes(`[XPanel:${command.id}]`))
+    receipt = { ...receipt, state: 'done', panelId: command.panelId, profile: command.profile, ...(order ? { ok: true, outboxId: order.id, outboxIds: orders.map(value => value.id), message: 'Recovered the saved delivery without sending it again.' } : event ? { ok: true, message: 'Recovered the recorded inventory transaction without applying it again.' } : {}) }; await saveReceipt(receipt)
+  }
   if (!receipt) {
-    try { receipt = { id: command.id, ok: true, message: await executeCommand(command, frames), state: 'done', at: Date.now() } }
-    catch (error) { receipt = { id: command.id, ok: false, message: error instanceof Error ? error.message : 'Panel action could not be completed.', state: 'done', at: Date.now() } }
+    try { receipt = { id: command.id, panelId: command.panelId, profile: command.profile, ok: true, ...await executeCommand(command, frames), state: 'done', at: Date.now() } }
+    catch (error) { receipt = { id: command.id, panelId: command.panelId, profile: command.profile, ok: false, message: error instanceof Error ? error.message : 'Panel action could not be completed.', state: 'done', at: Date.now() } }
     await saveReceipt(receipt)
   }
   await reportReceipt(receipt)
@@ -273,6 +324,8 @@ function startPanelsService(): () => void {
   const run = ++generation, owner = randomId()
   let lastStatusAt = 0
   let active = true, timer: ReturnType<typeof setTimeout> | undefined, renewing = false
+  let stopFeeds = () => {}
+  void import('./panelsData').then(module => { if (active) stopFeeds = module.startPanelSourceFeeds() })
   const healthChannel = typeof BroadcastChannel === 'undefined' ? undefined : new BroadcastChannel('xtoc-panels-health')
   if (healthChannel) healthChannel.onmessage = event => {
     const health = event.data
@@ -293,19 +346,20 @@ function startPanelsService(): () => void {
       phase = 'projection'
       const frames = await projectFrames()
       if (!active || run !== generation) return
+      await decoratePanelResults(frames, state.panelFrames || {})
       // Every application tab gets a live preview; only the elected tab publishes and executes.
       state = { ...state, frames, projectionError: '' }; notify()
       if (publisher) {
         phase = 'actions'
         await flushPendingResults()
         phase = 'publishing'
-        await request('publish', { app: 'xtoc', clientId: panelClientId(), frames })
+        await request('publish', { app: 'xtoc', clientId: panelClientId(), frames, panelFrames: Object.fromEntries(Object.entries(state.panelFrames || {}).map(([id, value]) => [id, { frames: value }])) })
         state = { ...state, frames, connected: !state.status?.error, error: state.status?.error || '' }; notify()
         phase = 'actions'
         // The authenticated session supplies its client identity; no URL query is needed.
         const data = await request<{ ok: true; commands: PanelCommand[] }>('commands')
         if (!Array.isArray(data.commands)) throw new Error('The panel host returned invalid actions.')
-        for (const command of data.commands) { if (!active || run !== generation) break; await processCommand(command, frames) }
+        for (const command of data.commands) { if (!active || run !== generation) break; await processCommand(command, state.panelFrames?.[command.panelId] || frames) }
         state = { ...state, publisherError: '' }; notify()
         healthChannel?.postMessage({ type: 'published', clientId: panelClientId(), at: Date.now() })
       }
@@ -322,7 +376,7 @@ function startPanelsService(): () => void {
   }
   void tick()
   return () => {
-    active = false; generation += 1; clearInterval(heartbeat); healthChannel?.close(); if (timer) clearTimeout(timer)
+    active = false; generation += 1; stopFeeds(); clearInterval(heartbeat); healthChannel?.close(); if (timer) clearTimeout(timer)
     void claimLease(owner, true).catch(() => false)
   }
 }

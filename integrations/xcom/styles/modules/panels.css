@@ -1,1 +1,85 @@
-#panels{max-width:1160px;margin:auto;padding:16px;box-sizing:border-box}#panels *{box-sizing:border-box}.panelsToolbar{display:flex;gap:16px;align-items:center;justify-content:space-between;margin:18px 0}.panelsToolbar [data-online=true]{color:#67e8b0}.panelsColumns{display:grid;grid-template-columns:1fr 1fr;gap:18px;align-items:start}.panelsCard{background:var(--panel,#101d29);border:1px solid var(--line,#314656);border-radius:12px;padding:20px;margin-bottom:18px}.panelsCard h3,.panelsCard h4{margin:0 0 12px}.panelsCard p{line-height:1.6}.panelsCard form{display:grid;gap:12px}.panelsCard label{display:grid;gap:6px;font-size:.9rem}.panelsCard input,.panelsCard select{width:100%;min-height:42px;padding:9px 11px;border-radius:6px;border:1px solid var(--line,#314656);color:var(--text,#f0f7ff);background:var(--bg,#09131d);font:inherit}.panelsCard button{min-height:42px}.panelsHint,.panelsDevice small{font-size:.84rem;color:var(--muted,#a7bacb);line-height:1.55}.panelsNotice{min-height:28px;padding:0 0 12px;overflow-wrap:anywhere}.panelsNotice[data-tone=error]{color:#ffad9b}.panelsPair{margin-top:22px;border-top:1px solid var(--line,#314656);padding-top:20px}#panelsSetupProgress{width:100%;accent-color:var(--accent,#42d6ad)}.panelsDevice{padding:18px 0;border-bottom:1px solid var(--line,#314656)}.panelsDevice:last-child{border:0}.panelsDevice>div:first-child{display:flex;gap:10px;flex-wrap:wrap;align-items:center}.panelsDevice small{flex-basis:100%}.panelsPill{font-size:.75rem;padding:4px 8px;border:1px solid var(--line,#314656);border-radius:30px}.panelsCard .panelsCheckbox{display:flex;gap:10px;align-items:center}.panelsCheckbox input{width:20px;min-height:20px}.panelsPreviewChoice{margin-top:22px}.panelsScreen{max-width:380px;aspect-ratio:4/3;background:#07151a;border:7px solid #e6b733;border-radius:12px;margin:14px auto;padding:14px;box-shadow:0 10px 28px #0005;display:flex;flex-direction:column;gap:9px;color:#eefaff;font-family:ui-monospace,Consolas,monospace;overflow:hidden}.panelsScreen>strong{font-size:1rem;letter-spacing:.08em;color:#6ce7ce}.panelsScreenRow{display:flex;flex-direction:column;gap:3px;min-height:0}.panelsScreenRow span{font-size:.65rem;color:#a8c4cf}.panelsScreenRow b{font-size:.76rem;font-weight:500;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}.panelsScreenRow[data-tone=warning] b{color:#ffd381}.panelsScreenButtons{margin-top:auto;display:flex;gap:7px}.panelsScreenButtons span{border:1px solid #4e8d94;border-radius:4px;padding:8px 6px;font-size:.66rem;flex:1;text-align:center}@media(max-width:720px){#panels{padding:10px}.panelsColumns{grid-template-columns:1fr}.panelsCard{padding:16px}.panelsToolbar{align-items:flex-start}.panelsScreen{width:100%}}
+/* Mission Teal remains legible independently of the legacy global XCOM skin. */
+#panels{--xp-bg:#08100f;--xp-surface:#101a19;--xp-text:#dff6f0;--xp-muted:#9dc8be;--xp-border:#2d5a50;--xp-accent:#62edd8;background:var(--xp-bg);color:var(--xp-text);padding:22px;min-height:calc(100vh - 80px);font:14px/1.45 system-ui,sans-serif}
+#panels *{box-sizing:border-box}
+#panels .panelsMast{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--xp-border);padding:0 0 18px;margin-bottom:12px}
+#panels h2{font-size:30px;letter-spacing:-.035em;margin:4px 0;color:var(--xp-text)}
+#panels h3{margin:5px 0 10px;font-size:20px;color:var(--xp-text)}
+#panels p{color:var(--xp-muted);margin:7px 0 12px}
+#panels a{color:var(--xp-accent)}
+#panels .panelsEyebrow,#panels .panelsSectionLabel{font:11px/1.4 ui-monospace,Consolas,monospace;color:var(--xp-muted);letter-spacing:.12em}
+#panels .panelsSectionLabel{margin:22px 0 9px}
+#panels .panelsToolbar{display:flex;gap:12px;align-items:center;justify-content:space-between}
+#panels #panelsHostState{font:12px ui-monospace,monospace;color:#ffd37a}
+#panels #panelsHostState[data-online=true]{color:var(--xp-accent)}
+#panels .panelsWorkspace{display:grid;grid-template-columns:210px minmax(290px,1fr) 380px;gap:22px;margin-top:14px;align-items:start}
+#panels .panelsFleet{min-width:0}
+#panels .panelsDevice{display:grid;grid-template-columns:12px 1fr;gap:3px 8px;width:100%;background:#0b1613;color:var(--xp-text);text-align:left;border:1px solid var(--xp-border);border-radius:6px;padding:14px 10px;margin:7px 0;cursor:pointer}
+#panels .panelsDevice.isSelected{background:#14312a;border-color:var(--xp-accent);box-shadow:inset 3px 0 var(--xp-accent)}
+#panels .panelsDevice small{grid-column:2;font:10px ui-monospace,monospace;color:var(--xp-muted)}
+#panels .panelsDeviceDot{width:6px;height:6px;border-radius:50%;background:#ffd37a;align-self:center}
+#panels .panelsDeviceDot[data-online=true]{background:var(--xp-accent);box-shadow:0 0 8px #62edd844}
+#panels .panelsRoleRail{display:grid;gap:5px}
+#panels .panelsRoleRail button{display:flex;gap:10px;text-align:left;background:transparent;color:var(--xp-muted);padding:11px 8px;border:1px solid transparent;border-radius:4px;font-size:13px;cursor:pointer}
+#panels .panelsRoleRail button span{font:11px ui-monospace,monospace;opacity:.65}
+#panels .panelsRoleRail button.isActive{border-color:var(--xp-border);background:#112720;color:var(--xp-accent)}
+#panels .panelsAssignment{border-left:1px solid var(--xp-border);padding:15px 0 0 20px}
+#panels .panelsAssignmentHeader{margin-bottom:22px}
+#panels label{display:flex;flex-direction:column;gap:6px;color:var(--xp-muted);font-size:12px;margin-bottom:13px}
+#panels input,#panels select{width:100%;min-width:0;background:#07110e;color:var(--xp-text);border:1px solid var(--xp-border);border-radius:4px;padding:9px 10px;min-height:36px;font:13px system-ui,sans-serif;color-scheme:dark}
+#panels input:focus,#panels select:focus,#panels button:focus-visible{outline:2px solid var(--xp-accent);outline-offset:2px}
+#panels input[type=color]{padding:4px}
+#panels button.xBtn{background:var(--xp-accent);border:1px solid var(--xp-accent);color:#072019;border-radius:4px;font-size:12px;font-weight:700;padding:10px 13px;cursor:pointer;min-height:36px}
+#panels button.xBtnSecondary{background:#10251e;color:var(--xp-accent);border-color:var(--xp-border)}
+#panels button:disabled{opacity:.45;cursor:default}
+#panels .panelsFormGrid{display:grid;grid-template-columns:1fr 1fr;gap:0 15px}
+#panels .panelsHint{font-size:12px;color:var(--xp-muted)}
+#panels fieldset{margin:12px 0 18px;border:1px solid var(--xp-border);padding:12px;border-radius:4px}
+#panels legend{padding:0 6px;font-size:12px;color:var(--xp-muted)}
+#panels .panelsCheckbox{display:flex;flex-direction:row;align-items:center;gap:7px;margin:7px 0}
+#panels .panelsCheckbox input{width:15px;height:15px;min-height:0;accent-color:var(--xp-accent)}
+#panels .panelsActionRow{display:grid;grid-template-columns:minmax(100px,1fr) minmax(85px,1fr) 40px;gap:8px;align-items:center;margin-bottom:5px}
+#panels .panelsActionRow label{font:10px ui-monospace,monospace;overflow-wrap:anywhere}
+#panels .panelsActionRow input{font-size:11px}
+#panels details>summary{cursor:pointer;color:var(--xp-text);font-weight:600;margin-bottom:12px}
+#panels .panelsCustomization{border-top:1px solid var(--xp-border);padding-top:15px}
+#panels .panelsSaveRow,#panels .panelsPresetRow{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:15px 0}
+#panels .panelsPresetRow select{width:auto;max-width:200px}
+#panels .panelsCard{padding:16px;border:1px solid var(--xp-border);background:var(--xp-surface);border-radius:6px;margin-top:18px}
+#panels .panelsSetup{margin-top:32px}
+#panels .panelsPreviewArea{padding-top:0}
+#panels .panelsBezel{background:#020806;border:1px solid #395e52;border-radius:13px;padding:12px;box-shadow:0 12px 35px #0005}
+#panels .panelsScreen{background:var(--panel-bg,#08100f);color:var(--panel-text,#dff6f0);border:1px solid #284c41;border-radius:3px;padding:12px;min-height:290px;overflow:hidden}
+#panels .panelsScreenHeader{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #2d5a50;padding-bottom:10px;gap:8px}
+#panels .panelsScreenHeader b{font:700 14px ui-monospace,Consolas,monospace;color:var(--panel-accent,#62edd8)}
+#panels .panelsScreenHeader span{font:9px ui-monospace,monospace;white-space:nowrap;color:var(--panel-accent,#62edd8)}
+#panels .panelsScreenRow{display:grid;grid-template-columns:85px 1fr;gap:10px;padding:9px 0;border-bottom:1px solid #2d5a5055;font-size:11px}
+#panels .panelsScreenRow span{color:#9dc8be;font:10px ui-monospace,monospace;text-transform:uppercase;overflow-wrap:anywhere}
+#panels .panelsScreenRow b{font-weight:500;overflow-wrap:anywhere}
+#panels .panelsScreenRow[data-tone=warning] b{color:#ffd37a}
+#panels .panelsScreenRow[data-tone=critical] b{color:#ff4d4f}
+#panels .panelsScreenButtons{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:14px}
+#panels .panelsScreenButtons span{padding:8px 3px;text-align:center;border:1px solid var(--panel-accent,#62edd8);font:700 9px ui-monospace,monospace;border-radius:3px;color:var(--panel-text,#dff6f0)}
+#panels .panelsScreen footer{font:9px ui-monospace,monospace;color:#9dc8be;margin-top:12px}
+#panels .panelsMetric{display:flex;flex-direction:column;margin:12px 0 0}
+#panels .panelsMetric small{text-transform:uppercase;font:10px ui-monospace,monospace;color:#9dc8be}
+#panels .panelsMetric strong{font-size:46px;letter-spacing:-.05em;color:var(--panel-accent,#62edd8)}
+#panels .panelsMetric em{font-size:18px;font-style:normal;margin-left:8px;letter-spacing:0}
+#panels .panelsNavigation{display:flex;align-items:center;gap:20px;padding:18px 5px}
+#panels .panelsNavigation span{display:block;font-size:54px;line-height:1;color:var(--panel-accent,#62edd8)}
+#panels .panelsNavigation strong{font-size:26px}
+#panels .panelsNavigation small{font:11px ui-monospace,monospace;color:#9dc8be}
+#panels .panelsTrend{display:block;width:100%;height:45px}
+#panels .panelsTrend polyline{fill:none;stroke:var(--panel-accent,#62edd8);stroke-width:2}
+#panels .panelsActionResult{font:10px ui-monospace,monospace;color:#ffd37a!important}
+#panels .panelsNotice{min-height:20px;margin-top:8px;color:var(--xp-accent);font-size:12px}
+#panels .panelsNotice[data-tone=error]{color:#ffd37a}
+#panels progress{accent-color:var(--xp-accent);width:100%}
+#panels [hidden]{display:none!important}
+.xpanelContextButton{font-size:11px!important;padding:5px 8px!important;border-color:#2d5a50!important;color:#62edd8!important;background:#10251e!important;margin:5px!important}
+.xpanelPicker{position:fixed;inset:0;z-index:100000;background:#000b;display:grid;place-items:center;padding:20px}
+.xpanelPicker>section{width:min(460px,100%);padding:24px;background:#101a19;border:1px solid #2d5a50;border-radius:9px;color:#dff6f0;font:14px system-ui,sans-serif}
+.xpanelPicker button{display:block;width:100%;margin-top:9px;background:#10251e;color:#62edd8;border:1px solid #2d5a50;padding:12px;cursor:pointer;border-radius:4px}
+.xpanelPicker p{color:#9dc8be}
+@media(max-width:1250px){#panels .panelsWorkspace{grid-template-columns:180px minmax(280px,1fr)}#panels .panelsPreviewArea{grid-column:2}.panelsPreviewArea .panelsBezel{max-width:380px}}
+@media(max-width:760px){#panels{padding:12px}#panels .panelsWorkspace{grid-template-columns:1fr;gap:12px}#panels .panelsFleet{display:grid;grid-template-columns:1fr}#panels .panelsRoleRail{grid-template-columns:repeat(2,1fr)}#panels .panelsAssignment{border-left:0;border-top:1px solid var(--xp-border);padding:18px 0 0}#panels .panelsPreviewArea{grid-column:1}#panels .panelsFormGrid{grid-template-columns:1fr}#panels .panelsMast{align-items:flex-start}#panels h2{font-size:26px}}
+

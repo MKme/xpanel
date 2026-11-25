@@ -1,7 +1,7 @@
 {
   "product": "xpanel",
   "version": "0.1.0",
-  "buildId": "bda92162ac021de47b4cb87d",
+  "buildId": "6926db4f9fda16f140b61591",
   "chip": "esp32",
   "flashSize": 4194304,
   "configurationRange": {
@@ -14,7 +14,7 @@
     {
       "id": "cyd-ili9341",
       "name": "CYD 2.8 inch ILI9341",
-      "buildId": "bda92162ac021de47b4cb87d",
+      "buildId": "6926db4f9fda16f140b61591",
       "segments": [
         {
           "offset": 4096,
@@ -37,22 +37,22 @@
         {
           "offset": 65536,
           "path": "0.1.0/cyd-ili9341/firmware.bin",
-          "size": 985888,
-          "sha256": "fe27f00e15d7c47d6edc34ef2a93119c86acd75b8a696717d3e86233cd4aa082"
+          "size": 1003792,
+          "sha256": "2c51021cf6a255776568792f6e73d7a1728b4212d5df28f4a330cc9325bf2601"
         }
       ],
       "merged": {
         "path": "0.1.0/xpanel-cyd-ili9341.bin",
         "offset": 0,
         "firstInstallOnly": true,
-        "size": 1051424,
-        "sha256": "4afa3ddbafe6022f42c5efebf69083a414a26b1477b108896764b5e79a40e157"
+        "size": 1069328,
+        "sha256": "1068a0a7cf1cbb1f94ef0b052d91208e006b1050c05ef293add378ed188129e8"
       }
     },
     {
       "id": "cyd-st7789",
       "name": "CYD 2.8 inch ST7789 revision",
-      "buildId": "bda92162ac021de47b4cb87d",
+      "buildId": "6926db4f9fda16f140b61591",
       "segments": [
         {
           "offset": 4096,
@@ -75,16 +75,16 @@
         {
           "offset": 65536,
           "path": "0.1.0/cyd-st7789/firmware.bin",
-          "size": 985792,
-          "sha256": "732c0bcc1d3ee418d7c03f7160c4db163de5be7c02dfc08aab920432c1c6dc60"
+          "size": 1003712,
+          "sha256": "e0b561967a1cba07ebbcc48f8e83bd76a4df95cea9d461b4ba8079c19b54131e"
         }
       ],
       "merged": {
         "path": "0.1.0/xpanel-cyd-st7789.bin",
         "offset": 0,
         "firstInstallOnly": true,
-        "size": 1051328,
-        "sha256": "9b08c5e3603c4a1961b957aa77a08906d60c66d454999ac1c90ec1a8e657ec24"
+        "size": 1069248,
+        "sha256": "7e385ab5f5170252c0316d4ddb08a1445c73b9d90d75eaa3383afbf00afd6dc6"
       }
     }
   ],
