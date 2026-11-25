@@ -28,6 +28,8 @@ Add the `panels` key to the existing navigation-key type and registry, with the 
 { key: 'panels', label: 'Panels', path: '/panels', icon: 'CPU' }
 ```
 
+Add `panels` to the `xtoc_open_view` tool's `inputSchema.properties.view.enum` in `public/mcp-tools.json`, matching the navigation order. The existing MCP view registry derives the `/panels` route from that navigation entry. Refresh the bundled connector with the existing `node tools/build-mcp-connector.mjs` command from `xtoc-web`, and verify the normal `test:mcp` contracts.
+
 The adapter requests a relevant main-app view through `xtoc:panel-open`. Mount a listener inside the existing router and accept the published paths:
 
 ```tsx
@@ -103,6 +105,8 @@ USB setup supplies the candidate device credential and pinned root certificate. 
 The integrated applications bundle the approved host runtime, serial installer, firmware manifest/segments and illustrated guide. First-use setup remains in **Panels**, followed by automatic saved reconnection. Platform-specific packaging and hardware acceptance are maintained with the corresponding application release.
 
 ## Keeping these copies current
+
+After importing the Panels CSS, update the products' existing generated MISSION/MISSION TEAL surfaces. From `XTOC/xtoc-web`, `node tools/build-mission-skin.mjs` refreshes `xtoc-web/src/mission-surfaces.css` and the sibling XCOM `xcom/styles/mission-surfaces.css`. Review the generated delta and preserve existing local edits. `node tools/build-mission-skin.mjs --check` verifies the generated files; `npm run test:skins` also exercises the unit and browser checks. This is a maintainer build step; installed applications include the generated styles.
 
 Make product changes in the corresponding application's maintained source, run its focused and ordinary local checks, then copy these seven files byte for byte into the matching paths here. Keep this wiring description and the illustrated guide aligned with the application. The repository MIT licence applies to this original XPanel code; the existing XTOC/XCOM applications, their dependencies and bundled third-party components retain their respective licences.
 
