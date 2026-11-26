@@ -170,11 +170,18 @@ class PanelHostTests(unittest.TestCase):
 
     def test_lost_app_connection_removes_buttons_and_blocks_controls(self):
         self.panel()
-        self.service.last_publish[("xtoc", "test-client-123")] = now_ms() - 30000
-        self.assertEqual(self.action()[0], 409)
-        _, body = self.request("/device/state", token=self.device_token, device=True)
-        self.assertFalse(body["sourceOnline"])
-        self.assertEqual(body["frame"]["buttons"], [])
+        _, current = self.request("/device/state", token=self.device_token, device=True)
+        self.assertTrue(current["sourceOnline"])
+        self.assertTrue(current["frame"]["buttons"])
+        # Advance elapsed time for both the host and action composer, without
+        # mirroring the host's per-role publication bookkeeping.
+        with patch("time.time", return_value=time.time() + 30):
+            self.assertEqual(self.action()[0], 409)
+            self.assertEqual(self.service.state["commands"], {})
+            code, body = self.request("/device/state", token=self.device_token, device=True)
+            self.assertEqual(code, 200)
+            self.assertFalse(body["sourceOnline"])
+            self.assertEqual(body["frame"]["buttons"], [])
 
     def test_profile_switch_is_local_and_persists_without_app(self):
         self.panel()
@@ -205,7 +212,7 @@ class PanelHostTests(unittest.TestCase):
     def test_failed_usb_repair_preserves_working_pairing(self):
         self.panel()
         before = json.dumps(self.service.state, sort_keys=True)
-        info = {"ok": True, "product": "xpanel", "version": "0.1.0", "board": "cyd-ili9341", "buildId": "test-build", "deviceId": "panel-123"}
+        info = {"ok": True, "product": "xpanel", "version": "0.1.0", "board": "cyd-ili9341", "buildId": "test-build", "deviceId": "panel-123", "detectedController": "ili9341"}
         session = self.service._session(self.token)
         self.service.addresses = ["192.168.1.10"]
         with patch.object(self.service, "_board_files", return_value=[]), patch.object(self.service, "_serial_request", side_effect=[info, {"ok": False}]):
@@ -229,7 +236,7 @@ class PanelHostTests(unittest.TestCase):
         session = self.service._session(self.token)
         self.service.addresses = ["192.168.1.10"]
         self.service.job = {"id": "setup-job-123", "state": "running", "app": session["app"], "clientId": session["clientId"]}
-        info = {"ok": True, "product": "xpanel", "version": "0.1.0", "board": "cyd-ili9341", "buildId": "test-build", "deviceId": "panel-123"}
+        info = {"ok": True, "product": "xpanel", "version": "0.1.0", "board": "cyd-ili9341", "buildId": "test-build", "deviceId": "panel-123", "detectedController": "ili9341"}
         devices = []
         def serial_request(port, payload, **options):
             if payload["op"] == "info":
@@ -601,6 +608,216 @@ class PanelHostTests(unittest.TestCase):
         self.assertIn("displayTest", body)
         self.assertEqual(before, json.dumps(self.service.state, sort_keys=True))
 
+
+
+    def test_native_result_states_publish_and_keep_other_pages_online(self):
+        self.panel()
+        self.action()
+        self.request("/panels/commands", token=self.token)
+        self.request("/panels/result", {"id": "test-action-0001", "ok": True, "message": "Queued", "outboxId": "outbox-native"}, self.token)
+        states = ("pending", "accepted", "complete", "queued", "dispatching", "transmitted", "bearer-acknowledged", "operator-acknowledged", "acknowledged", "delivered", "failed", "expired", "cancelled", "closed", "paused", "unknown")
+        for value in states:
+            with self.subTest(state=value):
+                frame = {"title": "Radio", "updatedAt": now_ms(), "actionResult": {"state": value, "message": value, "commandId": "test-action-0001", "outboxId": "outbox-native"}}
+                code, _ = self.request("/panels/publish", {"frames": {"radio": frame, "navigation": {"title": "Still online", "updatedAt": now_ms()}}}, self.token)
+                self.assertEqual(code, 200)
+                _, body = self.request("/device/state", token=self.device_token, device=True)
+                self.assertTrue(body["sourceOnline"])
+                self.assertEqual(body["actionResult"]["state"], value)
+                self.assertIn("navigation", self.service.frames[("xtoc", "test-client-123")])
+        self.assertEqual(len(self.service.state["commands"]), 1)
+
+    def test_bound_alerts_page_takeover_escalates_same_id_and_returns_to_binding(self):
+        self.panel()
+        self.request("/panels/config", {"panelId": "panel-123", "profile": "alerts", "layout": {"bindings": {"alerts": {"role": "alerts", "sourceType": "sensor", "sourceId": "bound-sensor"}}}, "alertTakeover": {"enabled": True, "minPriority": "warning", "holdSeconds": 20}}, self.token)
+        def publish(priority, revision):
+            return self.request("/panels/publish", {"frames": {"alerts": {"title": "Global SOS", "priority": priority, "record": {"kind": "member", "id": "person-9", "revision": revision}, "updatedAt": now_ms()}}, "panelFrames": {"panel-123": {"frames": {"alerts": {"title": "Bound sensor", "record": {"kind": "sensor", "id": "bound-sensor"}, "updatedAt": now_ms()}}}}}, self.token)
+        self.assertEqual(publish("warning", "r1")[0], 200)
+        _, body = self.request("/device/state", token=self.device_token, device=True)
+        self.assertEqual(body["frame"]["record"]["id"], "person-9")
+        self.assertTrue(body["frame"]["takeover"])
+        self.action(action="panel.profile", profile="alerts")
+        _, body = self.request("/device/state", token=self.device_token, device=True)
+        self.assertEqual(body["frame"]["record"]["id"], "bound-sensor")
+        self.assertEqual(publish("critical", "r1")[0], 200)
+        _, body = self.request("/device/state", token=self.device_token, device=True)
+        self.assertEqual(body["frame"]["record"]["id"], "person-9")
+        self.action(action="panel.profile", profile="alerts", id="dismiss-action-0002")
+        publish("critical", "r2")
+        _, body = self.request("/device/state", token=self.device_token, device=True)
+        self.assertEqual(body["frame"]["record"]["revision"], "r2")
+        self.service.takeovers["panel-123"]["until"] = 0
+        _, body = self.request("/device/state", token=self.device_token, device=True)
+        self.assertEqual(body["frame"]["record"]["id"], "bound-sensor")
+
+    def test_view_permission_pauses_data_results_actions_and_survives_restart(self):
+        self.panel()
+        sensitive = "PRIVATE-OPERATIONAL-VALUE"
+        self.request("/panels/publish", {"frames": {"radio": {"title": sensitive, "lines": [{"label": "Person", "value": sensitive}], "record": {"kind": "message", "id": sensitive}, "buttons": [{"id": "panel.open", "label": sensitive}], "context": {"teamId": sensitive}, "updatedAt": now_ms()}}}, self.token)
+        self.request("/panels/config", {"panelId": "panel-123", "permissions": {"view": False, "control": True}}, self.token)
+        _, body = self.request("/device/state", token=self.device_token, device=True)
+        self.assertNotIn(sensitive, json.dumps(body))
+        self.assertEqual(body["frame"]["buttons"], [])
+        self.assertFalse(body["sourceOnline"])
+        self.assertEqual(self.action(action="panel.open")[0], 403)
+        restored = PanelService(self.directory, tls_port=0, discovery_port=0)
+        self.assertFalse(restored.state["panels"]["panel-123"]["permissions"]["view"])
+        self.assertNotIn(sensitive, json.dumps(restored._frame(restored.state["panels"]["panel-123"])))
+        self.request("/panels/config", {"panelId": "panel-123", "permissions": {"view": True, "control": True}}, self.token)
+        _, body = self.request("/device/state", token=self.device_token, device=True)
+        self.assertEqual(body["frame"]["title"], sensitive)
+
+
+
+    def navigation_frame(self):
+        at = now_ms()
+        record = {"kind": "waypoint", "id": "imported:checkpoint", "revision": "feature-r1"}
+        return {"title": "TRAINING RIDGE CHECKPOINT", "layout": "navigation", "record": record,
+                "bearing": {"degrees": 0, "distance": "111 m", "label": "Ridge checkpoint"}, "updatedAt": at,
+                "buttons": [{"id": "navigation.arrived:checkpoint", "label": "ARRIVED"}, {"id": "panel.open:checkpoint", "label": "OPEN MAP"}],
+                "context": {"teamId": "private-host-only"}, "mapInput": {"source": "operational-vectors", "record": record,
+                  "target": {"lat": 45.001, "lon": -80, "label": "Ridge checkpoint"}, "position": {"lat": 45, "lon": -80.0005, "at": at},
+                  "features": [
+                    {"id": "imported:route", "label": "Imported route", "kind": "route", "points": [[-80.001, 44.9998], [-80.0005, 45], [-80, 45.001]]},
+                    {"id": "imported:area", "label": "Imported area", "kind": "area", "points": [[-80.002, 44.999], [-79.998, 44.999], [-79.998, 45.002], [-80.002, 45.002], [-80.002, 44.999]]},
+                    {"id": "recorded:track", "label": "Actual track", "kind": "track", "points": [[-80.001, 44.9999], [-80.0005, 45]]},
+                    {"id": "saved:point", "label": "Saved checkpoint", "kind": "point", "points": [[-80.0005, 45.0006]]}]}}
+
+    def test_offline_map_projects_actual_route_boundary_track_checkpoint_and_pins_touch(self):
+        self.panel()
+        self.request("/panels/config", {"panelId": "panel-123", "profile": "navigation"}, self.token)
+        frame = self.navigation_frame()
+        self.assertEqual(self.request("/panels/publish", {"frames": {"navigation": frame}}, self.token)[0], 200)
+        _, body = self.request("/device/state", token=self.device_token, device=True)
+        wire = body["frame"]; snippet = wire["mapSnippet"]
+        self.assertNotIn("mapInput", wire); self.assertNotIn("context", wire)
+        self.assertEqual(snippet["source"], "operational-vectors"); self.assertTrue(snippet["northUp"])
+        self.assertEqual((snippet["width"], snippet["height"]), (304, 80))
+        self.assertEqual({segment["kind"] for segment in snippet["segments"]}, {"area", "route", "track"})
+        self.assertEqual(snippet["markers"][0]["label"], "Saved checkpoint")
+        self.assertLess(snippet["target"][1], snippet["position"][1]); self.assertGreater(snippet["scale"]["pixels"], 0)
+        for segment in snippet["segments"]:
+            x0,y0,x1,y1=segment["points"]
+            self.assertTrue(0<=x0<304 and 0<=x1<304 and 0<=y0<80 and 0<=y1<80)
+        old_id=wire["frameId"]
+        frame["record"]={**frame["record"],"id":"different:target","revision":"feature-r2"}
+        frame["mapInput"]["record"]=frame["record"]
+        self.request("/panels/publish", {"frames": {"navigation": frame}}, self.token)
+        code,_=self.action(id="map-exact-touch",action="panel.open:checkpoint",profile="navigation",frameId=old_id,record=snippet["record"])
+        self.assertEqual(code,200)
+        command=self.request("/panels/commands",token=self.token)[1]["commands"][0]
+        self.assertEqual(command["record"],snippet["record"])
+        self.assertEqual(command["context"]["teamId"],"private-host-only")
+
+    def test_map_revision_bounds_gps_age_and_cache_identity(self):
+        frame=self.navigation_frame(); value=frame["mapInput"]; at=value["position"]["at"]
+        clean=PanelService._clean_frame(frame)
+        first=PanelService._project_map(clean["mapInput"],True,at)
+        self.assertEqual(first["visualRevision"],PanelService._project_map(value,True,at+1000)["visualRevision"])
+        self.assertEqual(PanelService._project_map(value,True,at+60001)["status"],"stale")
+        self.assertEqual(PanelService._project_map(value,False,at)["status"],"stale")
+        for mutate in (lambda f:f["record"].update(revision="other"),lambda f:f["mapInput"]["features"].extend(f["mapInput"]["features"]*3),lambda f:f["mapInput"]["target"].update(lat=float("nan")),lambda f:f["mapInput"]["position"].update(at=now_ms()+6000)):
+            damaged=json.loads(json.dumps(frame)); mutate(damaged)
+            with self.assertRaises(PanelError): PanelService._clean_frame(damaged)
+        self.panel();self.request("/panels/config",{"panelId":"panel-123","profile":"navigation"},self.token)
+        frame["mapInput"]["position"]["at"]=now_ms()-61000
+        self.request("/panels/publish",{"frames":{"navigation":frame}},self.token)
+        stale=self.request("/device/state",token=self.device_token,device=True)[1]["frame"]
+        self.assertEqual(stale["mapSnippet"]["status"],"stale");self.assertIn("position",stale["mapSnippet"])
+        self.assertNotIn("bearing",stale);self.assertEqual([b["id"] for b in stale["buttons"]],["panel.open:checkpoint"])
+        frame["mapInput"]["position"]=None
+        self.request("/panels/publish",{"frames":{"navigation":frame}},self.token)
+        waiting=self.request("/device/state",token=self.device_token,device=True)[1]["frame"]
+        self.assertEqual(waiting["mapSnippet"]["status"],"waiting");self.assertNotIn("position",waiting["mapSnippet"])
+
+    def test_partial_publication_refreshes_only_explicit_roles_and_omissions_preserve_data(self):
+        self.panel();owner=("xtoc","test-client-123")
+        original=json.dumps(self.service.frames[owner],sort_keys=True); timestamp=self.service.last_publish[owner]
+        self.assertEqual(self.request("/panels/publish",{"merge":True,"panelFrames":{"panel-123":{"frames":{"power":{"title":"Battery","updatedAt":now_ms()}}}}},self.token)[0],200)
+        self.assertEqual(json.dumps(self.service.frames[owner],sort_keys=True),original)
+        self.assertEqual(self.service.last_publish[owner],timestamp)
+        self.service.last_frame_publish[(*owner,"radio")]=now_ms()-16000
+        self.service.last_panel_frame_publish[(*owner,"panel-123","power")]=now_ms()-16000
+        self.request("/panels/publish",{"merge":True,"frames":{"team":{"title":"New team"}},"panelFrames":{"panel-123":{"frames":{"navigation":{"title":"New target"}}}}},self.token)
+        panel=self.service.state["panels"]["panel-123"]
+        self.assertFalse(self.service._source_frame(panel,"radio")[1]);self.assertTrue(self.service._source_frame(panel,"team")[1])
+        self.assertFalse(self.service._source_frame(panel,"power")[1]);self.assertTrue(self.service._source_frame(panel,"navigation")[1])
+        before=json.dumps(self.service.frames,sort_keys=True,default=str) if False else json.dumps(self.service.frames[owner],sort_keys=True)
+        self.assertEqual(self.request("/panels/publish",{"merge":True,"frames":{"team":{"title":"Must not apply"},"radio":{"actionResult":{"state":"invented"}}}},self.token)[0],400)
+        self.assertEqual(json.dumps(self.service.frames[owner],sort_keys=True),before)
+
+    def test_view_off_clears_custom_titles_cached_maps_takeover_and_results(self):
+        self.panel();secret="Privateperson-Secret-source"
+        frame=self.navigation_frame();frame["title"]=secret;frame["metric"]={"label":secret,"value":15};frame["trend"]={"label":secret,"values":[1,2]}
+        frame["actionResult"]={"state":"complete","message":secret}
+        self.request("/panels/config",{"panelId":"panel-123","profile":"navigation","profileName":secret,"layout":{"labels":{"title":secret,"navigation.title":secret},"colors":{secret:"#62edd8"}},"alertTakeover":{"enabled":True,"minPriority":"warning","holdSeconds":20}},self.token)
+        self.request("/panels/publish",{"frames":{"navigation":frame,"alerts":{"title":secret,"priority":"critical","record":{"kind":"member","id":secret,"revision":"r1"},"updatedAt":now_ms()}}},self.token)
+        self.request("/device/state",token=self.device_token,device=True)
+        self.request("/panels/config",{"panelId":"panel-123","permissions":{"view":False,"control":True}},self.token)
+        body=self.request("/device/state",token=self.device_token,device=True)[1]
+        self.assertNotIn(secret,json.dumps(body));self.assertNotIn("mapSnippet",body["frame"]);self.assertNotIn("metric",body["frame"]);self.assertNotIn("trend",body["frame"])
+        self.assertIsNone(body["lastResult"]);self.assertIsNone(body["actionResult"]);self.assertEqual(body["settings"]["profileName"],"")
+        self.assertFalse(body["settings"]["viewEnabled"]);self.assertNotIn("labels",body["settings"]["layout"])
+        self.assertNotIn("panel-123",self.service.takeovers)
+        self.assertEqual(self.action(action="panel.profile",profile="power")[0],403)
+
+    def test_fresh_color_check_requires_exact_job_calibration_and_fresh_saved_mode_proof(self):
+        self.panel();panel=self.service.state["panels"]["panel-123"]
+        self.service.job={"id":"color-job","panelId":panel["id"],"app":"xtoc","clientId":"test-client-123","port":"COM-TEST","state":"display-check","expiresAt":now_ms()+60000,"displayCheck":{"required":True,"calibrated":False,"awaitingProof":False,"mode":{"colorOrder":"bgr","invert":False}}}
+        payload={"jobId":"color-job","panelId":panel["id"],"port":"COM-TEST","colorOrder":"rgb","invert":True,"confirm":False}
+        before=json.dumps(panel,sort_keys=True)
+        self.assertEqual(self.request("/panels/display-confirm",payload,self.token)[0],400);self.assertEqual(json.dumps(panel,sort_keys=True),before)
+        headers={"X-XPanel-Settings-Saved":"1","X-XPanel-Calibrated":"1","X-XPanel-Color":"bgr","X-XPanel-Invert":"0"}
+        body=self.request("/device/state",token=self.device_token,device=True,headers_extra=headers)[1]
+        self.assertEqual(self.service.job["state"],"display-check");self.assertIn("displayTest",body)
+        for patch in ({"jobId":"old-job"},{"port":"COM-OTHER"}):
+            self.assertEqual(self.request("/panels/display-confirm",{**payload,**patch},self.token)[0],409)
+            self.assertEqual(json.dumps(panel,sort_keys=True),before)
+        self.assertEqual(self.request("/panels/display-confirm",payload,self.token)[0],200)
+        self.assertFalse(panel["display"]["verified"])
+        self.assertEqual(self.request("/panels/display-confirm",{**payload,"confirm":True},self.token)[0],200)
+        self.assertEqual(self.service.job["state"],"activating")
+        self.request("/device/state",token=self.device_token,device=True,headers_extra=headers)
+        self.assertEqual(self.service.job["state"],"activating")
+        self.request("/device/state",token=self.device_token,device=True,headers_extra={**headers,"X-XPanel-Color":"rgb","X-XPanel-Invert":"1"})
+        self.assertEqual(self.service.job["state"],"activating")
+        time.sleep(.01)
+        self.request("/device/state",token=self.device_token,device=True,headers_extra={**headers,"X-XPanel-Color":"rgb","X-XPanel-Invert":"1","X-XPanel-Display-Verified":"1"})
+        self.assertEqual(self.service.job["state"],"complete");self.assertEqual(self.service.job["step"],"ready")
+        self.assertTrue(panel["display"]["verified"])
+        self.assertTrue(PanelService(self.directory,tls_port=0,discovery_port=0).state["panels"][panel["id"]]["display"]["verified"])
+
+
+    def test_revisionless_sos_age_never_resets_takeover_hold_timeout_or_dismissal(self):
+        self.panel();observed=now_ms()-10000
+        self.request("/panels/config", {"panelId":"panel-123","profile":"power","alertTakeover":{"enabled":True,"minPriority":"warning","holdSeconds":20}}, self.token)
+        def publish(age, priority="warning", revision=None, at=observed):
+            record={"kind":"member","id":"17"}
+            if revision:record["revision"]=revision
+            self.assertEqual(self.request("/panels/publish",{"frames":{"power":{"title":"Battery","updatedAt":observed},"alerts":{"title":"Team SOS","priority":priority,"record":record,"lines":[{"label":"Age","value":str(age)+"s"},{"label":"Event","value":"Need help"}],"updatedAt":at}}},self.token)[0],200)
+            return self.request("/device/state",token=self.device_token,device=True)[1]
+        self.assertTrue(publish(10)["frame"]["takeover"])
+        initial=dict(self.service.takeovers["panel-123"])
+        self.assertTrue(publish(11)["frame"]["takeover"])
+        self.assertEqual(self.service.takeovers["panel-123"],initial)
+        self.service.takeovers["panel-123"]["until"]=0
+        self.assertEqual(publish(12)["profile"],"power")
+        self.assertEqual(self.service.takeovers["panel-123"]["until"],0)
+        self.assertTrue(publish(13,"critical")["frame"]["takeover"])
+        self.assertEqual(self.action(id="dismiss-sos-age",action="panel.profile",profile="power")[0],200)
+        self.assertEqual(publish(14,"critical")["profile"],"power")
+        self.assertTrue(publish(15,"critical",at=observed+1000)["frame"]["takeover"])
+        self.assertEqual(self.action(id="dismiss-sos-new-time",action="panel.profile",profile="power")[0],200)
+        self.assertTrue(publish(16,"critical",revision="real-source-revision-2")["frame"]["takeover"])
+        self.assertEqual(self.action(id="dismiss-sos-revision",action="panel.profile",profile="power")[0],200)
+        self.assertEqual(publish(17,"critical",revision="real-source-revision-2")["profile"],"power")
+
+    def test_legacy_alert_fallback_excludes_dynamic_age_and_elapsed_content(self):
+        def frame(age,elapsed,event="Trigger activated"):
+            return {"title":"Trigger","priority":"critical","lines":[{"label":"Age","value":age},{"label":"Elapsed time","value":elapsed},{"label":"Received","value":age},{"label":"Event","value":event}]}
+        first=PanelService._alert_identity(frame("10s","4m"))
+        self.assertEqual(first,PanelService._alert_identity(frame("11s","5m")))
+        self.assertNotEqual(first,PanelService._alert_identity(frame("11s","5m","New trigger condition")))
 
 if __name__ == "__main__":
     unittest.main()

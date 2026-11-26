@@ -6,6 +6,7 @@ param(
   [string]$SerialSourceRoot = ''
 )
 $ErrorActionPreference='Stop'
+Import-Module (Join-Path $PSHOME 'Modules/Microsoft.PowerShell.Utility/Microsoft.PowerShell.Utility.psd1') -ErrorAction Stop
 $productRoot=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $target=[IO.Path]::GetFullPath($(if([IO.Path]::IsPathRooted($Destination)){$Destination}else{Join-Path $productRoot $Destination}))
 if(-not $target.StartsWith($productRoot+'\',[StringComparison]::OrdinalIgnoreCase)){throw 'Keep XPanel staging inside the owning product repository.'}

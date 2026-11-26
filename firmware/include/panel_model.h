@@ -9,11 +9,26 @@ inline bool canOpenDiscovery(bool networkInitialized,bool wifiConnected) { retur
 struct Rect { int x,y,w,h; bool contains(int px,int py) const { return px>=x && py>=y && px<x+w && py<y+h; } };
 inline Rect buttonRect(size_t index) { return {8+int(index%2)*156,136+int(index/2)*36,148,32}; }
 inline Rect tabRect(size_t index) { return {index==0?2:272,26,46,23}; }
+inline bool positionAction(const char* id) { return id&&(!strncmp(id,"navigation.arrive",17)||!strncmp(id,"navigation.start",16)); }
+inline Rect detailTabRect() { return {54,26,212,23}; }
+inline Rect mapRect() { return {8,52,304,80}; }
+inline bool validMapPoint(double x,double y) { return isfinite(x)&&isfinite(y)&&x>=0&&x<304&&y>=0&&y<80; }
+inline bool mapPositionCurrent(uint64_t now,uint64_t at,bool sourceOnline) { return sourceOnline&&at>0&&now>=at&&now-at<=60000; }
 inline size_t cyclePage(size_t current,size_t count,bool next) { return count?(next?(current+1)%count:(current+count-1)%count):0; }
 inline uint64_t observedAgeSeconds(uint64_t now,uint64_t observed) { return observed&&now>=observed?(now-observed)/1000:0; }
 inline bool validProfile(const char* p) { return p && (!strcmp(p,"radio") || !strcmp(p,"team") || !strcmp(p,"alerts") || !strcmp(p,"dispatch") || !strcmp(p,"power") || !strcmp(p,"navigation") || !strcmp(p,"supply")); }
 inline bool canAct(bool paired,bool link,bool sourceOnline,uint32_t now,uint32_t lastFrame) {
   return paired && link && sourceOnline && uint32_t(now-lastFrame)<=kFreshMs;
+}
+inline bool appSourceStale(bool paired,bool link,bool sourceOnline,uint32_t now,uint32_t lastFrame) {
+  return paired && link && (!sourceOnline || uint32_t(now-lastFrame)>kFreshMs);
+}
+enum class FooterState { Result, LinkLost, Calibration, AppStale };
+inline FooterState footerState(bool configured,bool paired,bool link,bool sourceOnline,bool calibrated,uint32_t now,uint32_t lastFrame) {
+  if(configured&&!link)return FooterState::LinkLost;
+  if(paired&&!calibrated)return FooterState::Calibration;
+  if(appSourceStale(paired,link,sourceOnline,now,lastFrame))return FooterState::AppStale;
+  return FooterState::Result;
 }
 struct DisplayMode { uint8_t order; int8_t invert; };
 inline DisplayMode preserveVerifiedAuto(DisplayMode requested,DisplayMode saved,bool verified,bool controllerUnknown) {

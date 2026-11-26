@@ -35,10 +35,11 @@
     gpsMessage='Waiting for a GPS fix'
     gpsWatch=navigator.geolocation.watchPosition(position=>{gpsFix={lat:position.coords.latitude,lon:position.coords.longitude,accuracy:position.coords.accuracy,at:position.timestamp};gpsMessage='GPS active'},error=>{gpsMessage=error.message||'Allow location access, then retry GPS';gpsWatch=null},{enableHighAccuracy:true,maximumAge:5000,timeout:20000})
   }
-  function fix() {
+  function fix() {const position=lastFix();return position&&Date.now()>=position.at&&Date.now()-position.at<=60000?position:null}
+  function lastFix() {
     const current=globalThis.mapModule?._gpsFix
-    if(current && Number.isFinite(current.lat) && Date.now()-Number(current.ts)<60000)return {lat:current.lat,lon:current.lon,at:current.ts,accuracy:current.accuracyM}
-    return gpsFix && Date.now()-gpsFix.at<60000 ? gpsFix : null
+    const mapFix=current?{lat:current.lat,lon:current.lon,at:Number(current.ts),accuracy:current.accuracyM}:null
+    return [mapFix,gpsFix].filter(p=>p&&Number.isFinite(p.lat)&&Math.abs(p.lat)<=90&&Number.isFinite(p.lon)&&Math.abs(p.lon)<=180&&Number.isFinite(p.at)&&p.at>0&&p.at<=Date.now()+5000).sort((a,b)=>b.at-a.at)[0]||null
   }
   function navigation(from,to) {
     const rad=n=>n*Math.PI/180, dlat=rad(to.lat-from.lat),dlon=rad(to.lon-from.lon),a=Math.sin(dlat/2)**2+Math.cos(rad(from.lat))*Math.cos(rad(to.lat))*Math.sin(dlon/2)**2
@@ -107,11 +108,17 @@
       }
     }
     all.push(...power.values())
-    for(const entry of list(globalThis.getImportedPackets?.()))for(const [index,feature] of list(entry.features).entries()) {
+    const imported=list(globalThis.getImportedPackets?.()),mapGeometry=[]
+    if(globalThis.XcomPanelMap){
+      for(const entry of imported)for(const [index,feature]of list(entry.features).entries())mapGeometry.push(...XcomPanelMap.mapFeatures({id:entry.key+':'+index,label:feature.properties?.label||feature.properties?.name||entry.summary,geometry:feature.geometry}))
+      for(const assignment of list(assignments))mapGeometry.push(...XcomPanelMap.mapFeatures({id:'sar:'+assignment.key,label:assignment.plan?.name,geometry:{type:'LineString',coordinates:list(assignment.assignment?.plannedPath||assignment.plan?.plannedPath).map(p=>[p.lon,p.lat])}},'route'))
+      for(const track of await globalThis.xcomSar?.listTracks?.()||[])mapGeometry.push(...XcomPanelMap.mapFeatures({id:'track:'+track.id,label:track.name||'Recorded SAR track',geometry:{type:'LineString',coordinates:list(track.points).map(p=>[p.lon,p.lat])}},'track'))
+    }
+    for(const entry of imported)for(const [index,feature] of list(entry.features).entries()) {
       if(feature.geometry?.type!=='Point')continue
       const [lon,lat]=feature.geometry.coordinates||[]
       if(!Number.isFinite(lat)||!Number.isFinite(lon))continue
-      all.push(source('waypoint',entry.key+':'+index,feature.properties?.label||feature.properties?.name||entry.summary||'Saved destination','navigation',{lat,lon,packetKey:entry.key,feature,index},feature.properties?.packetAt||entry.importedAt,hash([entry.key,index,lat,lon])))
+      all.push(source('waypoint',entry.key+':'+index,feature.properties?.label||feature.properties?.name||entry.summary||'Saved destination','navigation',{lat,lon,packetKey:entry.key,feature,index,mapGeometry},feature.properties?.packetAt||entry.importedAt,hash([entry.key,index,lat,lon])))
     }
     const snapshot=helper
     for(const connection of list(snapshot?.sources))for(const asset of globalThis.XcomPanelPower?.automaticPowerAssets?.(connection)||[]) {
@@ -142,7 +149,7 @@
     if(role==='team')return all.find(s=>s.kind==='person'&&s.id===String(ctx.person?.unitId))||all.find(s=>s.kind==='squad')
     return all.find(s=>s.role===role)||null
   }
-  function button(baseId,label,record,binding,ctx,extra={}) { return {id:baseId+':'+hash([record,binding,ctx.key]),baseId,label,...extra} }
+  function button(baseId,label,record,binding,ctx,extra={}) { return {id:baseId+':'+hash([record,binding,ctx.key,ctx.sendContext]),baseId,label,...extra} }
   function makeFrame(role,selected,lines,buttons=[],extras={}) {
     return {title:titles[role].toUpperCase(),lines:lines.slice(0,4),buttons:buttons.slice(0,4),updatedAt:selected?.at||0,...(selected?{record:{kind:selected.kind,id:selected.id,revision:selected.revision}}:{}),...extras}
   }
@@ -155,15 +162,25 @@
     all ||= await catalog(ctx)
     const frames={}
     for(const role of roles) {
+      if(panel?.permissions?.view===false){frames[role]={title:'DISPLAY PAUSED',lines:[row('Viewing','Disabled in the application')],buttons:[],updatedAt:0};continue}
       const binding=bindingFor(panel,role)||{}, s=selected(all,role,binding,ctx), data=s?.data, record=s?{kind:s.kind,id:s.id,revision:s.revision}:null
-      const action=(id,label,extra)=>button(id,label,record,binding,ctx,extra)
+      const transportForRole=ctx.route?.adapter==='halow'?globalThis.xcomHaLow:ctx.route?.adapter==='reticulum'?globalThis.xcomReticulum:globalThis.xcomMesh
+      let sendContext
+      if(['radio','team','dispatch','navigation'].includes(role)&&globalThis.xcomPanelsContract?.frameSecurity) {
+        sendContext=await xcomPanelsContract.frameSecurity(ctx,role,s,list(transportForRole?.getTrafficLog?.()))
+        if(binding.recipientId!==undefined)sendContext.recipientId=binding.recipientId
+        sendContext.replies={...sendContext.replies,'radio.received':panel?.layout?.labels?.['radio.reply.received']||sendContext.replies?.['radio.received']||'Received','radio.checkpoint':panel?.layout?.labels?.['radio.reply.checkpoint']||sendContext.replies?.['radio.checkpoint']||'At checkpoint','radio.supplies':panel?.layout?.labels?.['radio.reply.supplies']||sendContext.replies?.['radio.supplies']||'Need supplies'}
+      }
+      const roleContext={...ctx,sendContext}
+      const action=(id,label,extra)=>button(id,label,record,binding,roleContext,extra)
       const open=s?action('panel.open','OPEN ON MAIN') : null
       let lines=[], buttons=[],extra={}
       if(role==='radio') {
         const transport=ctx.route?.adapter==='halow'?globalThis.xcomHaLow:ctx.route?.adapter==='reticulum'?globalThis.xcomReticulum:globalThis.xcomMesh
         const traffic=list(transport?.getTrafficLog?.()),last=traffic.filter(r=>r.dir==='in').at(-1),unread=list(all).filter(s=>s.kind==='delivery'&&!['operator-acknowledged','operator-rejected','expired','failed'].includes(s.data.state)).length
-        let latest=last?.text||'Waiting for traffic';try{const packet=globalThis.parsePacket?.(latest);if(packet?.templateId===13&&packet.mode==='C')latest=globalThis.decodeMessageClear(packet.payload).text||latest}catch{}
-        lines=[row('Link',ctx.route?ctx.route.label+(ctx.route.channel!=null?' CH '+ctx.route.channel:''):'Connect radio / MANET',ctx.route?'ok':'warning'),row('Recipient',Number(binding.recipientId)?'U'+binding.recipientId:'Team / channel'),row('Latest',latest),row('Unread / sender',unread+' · '+(ctx.person?.label||'Choose your identity'))]
+        let latest=last?.text||'Waiting for traffic';try{const packet=globalThis.parsePacket?.(latest);if(packet?.mode==='S')latest=globalThis.xcomPanelsContract?.receivedDisplayText?.(sendContext)||(sendContext?.keyRevision?'Secure message':'Secure message · load key in Comms');else if(packet?.templateId===13&&packet.mode==='C')latest=globalThis.decodeMessageClear(packet.payload).text||latest}catch{}
+        extra.updatedAt=globalThis.xcomPanelsContract?.receivedObservationTime?.(sendContext)||0
+        lines=[row('Link',ctx.route?ctx.route.label+(ctx.route.channel!=null?' CH '+ctx.route.channel:''):'Connect radio / MANET',ctx.route?'ok':'warning'),row('Recipient',Number(binding.recipientId??sendContext?.recipientId)?'U'+(binding.recipientId??sendContext.recipientId):'Team / channel'),row('Latest',latest),row('Unread / sender',unread+' · '+(ctx.person?.label||'Choose your identity'))]
         if(ctx.route&&ctx.person)buttons=[action('radio.received','RECEIVED'),action('radio.checkpoint','AT CHECKPOINT'),action('radio.supplies','NEED SUPPLIES')]
         if(open)buttons.push(open)
       } else if(role==='team') {
@@ -214,7 +231,8 @@
       } else if(role==='navigation') {
         const current=fix(), state=read(), trip=state.trips?.[s?.id],distance=s&&current?navigation(current,data):null
         lines=[row('Destination',s?.label||'Choose a saved waypoint'),row('GPS',current?age(current.at)+' ±'+Math.round(current.accuracy||0)+'m':gpsMessage,current?'ok':'warning'),row('Elapsed',trip?.startedAt?Math.floor((Date.now()-trip.startedAt)/60000)+' min':'Ready to start'),row('Checkpoint',trip?.arrivedAt?'Arrived '+new Date(trip.arrivedAt).toLocaleTimeString():'En route')]
-        if(s&&current){extra.layout='navigation';extra.bearing={...distance,label:s.label};extra.updatedAt=current.at;if(!trip?.startedAt)buttons.push(action('navigation.start','START'));else if(!trip.arrivedAt)buttons.push(action('navigation.arrive','ARRIVED',{confirm:true}))}
+        if(s&&globalThis.XcomPanelMap){extra.layout='navigation';extra.mapInput=XcomPanelMap.operationalMapInput(record,{lat:data.lat,lon:data.lon,label:s.label},lastFix(),data.mapGeometry||[]);if(extra.mapInput)extra.mapInput.elapsedSeconds=trip?.startedAt?Math.max(0,Math.floor((Date.now()-trip.startedAt)/1000)):0}
+        if(s&&current){extra.layout='navigation';extra.bearing={degrees:distance.degrees,distance:distance.distance>=1000?(distance.distance/1000).toFixed(2)+' km':Math.round(distance.distance)+' m',label:s.label};extra.updatedAt=current.at;if(!trip?.startedAt)buttons.push(action('navigation.start','START'));else if(!trip.arrivedAt)buttons.push(action('navigation.arrive','ARRIVED',{confirm:true}))}
         if(all.filter(s=>s.role==='navigation').length>1)buttons.push(action('navigation.next','NEXT CHECKPOINT'))
         if(open)buttons.push({...open,label:'OPEN MAP'})
       } else if(role==='supply') {
@@ -230,7 +248,7 @@
         } else if(own&&transfer&&transfer.dispatched-transfer.received>=quantity)buttons.push(action('supply.receive','RECEIVE '+qty(quantity),{confirm:true}))
         if(open)buttons.push(open)
       }
-      if(role==='alerts'&&s&&['sos','rayhunter'].includes(s.kind))extra.priority=s.kind==='sos'||/critical|high/i.test(data?.severity||'')?'critical':'warning';let frame=makeFrame(role,s,lines,buttons,extra)
+      if(role==='alerts'&&s&&['sos','rayhunter'].includes(s.kind))extra.priority=s.kind==='sos'||/critical|high/i.test(data?.severity||'')?'critical':'warning';let frame=makeFrame(role,s,lines,buttons,extra);if(sendContext)frame.context=sendContext
       frame.buttons=panel?.permissions?.control===false?[]:filteredButtons(frame,panel,role)
       const labels=panel?.layout?.labels
       if(labels?.[role])frame.title=short(labels[role])
@@ -242,16 +260,26 @@
   }
   async function enqueue(command,ctx,payload,title) {
     if(!ctx.route||!ctx.person)throw new Error('Reconnect the selected radio and choose your identity.')
-    const max=ctx.route.adapter==='meshcore'?160:ctx.route.adapter==='meshtastic'?180:800
-    if(payload.length>max)throw new Error('This report exceeds the selected radio packet size.')
+    const parts=await globalThis.xcomPanelsContract.protectPacket(command,ctx,payload)
     const outbox=globalThis.xcomDelivery?.outbox?.(),engine=globalThis.xsuiteAssuredDelivery
     if(!outbox||!engine?.nativeDeliveryOrder)throw new Error('Assured Delivery is still starting.')
-    const now=Date.now(),order={...engine.nativeDeliveryOrder(payload,{...ctx.route},await outbox.storage.number(),now),id:'panel:'+command.id,title,source:{module:'panels',record:command.id,panelId:command.panelId,profile:command.profile},expiresAt:command.expiresAt}
-    await outbox.storage.add([order]);await outbox.tick()
-    return {ok:true,message:'Queued in Assured Delivery.',outboxId:order.id,state:'queued'}
+    const now=Date.now(),orders=[]
+    for(let index=0;index<parts.length;index++)orders.push({...engine.nativeDeliveryOrder(parts[index],{...command.context.route},await outbox.storage.number(),now),id:'panel:'+command.id+(parts.length>1?':'+(index+1):''),title,source:{module:'panels',record:command.id,panelId:command.panelId,profile:command.profile},expiresAt:command.expiresAt})
+    await outbox.storage.add(orders);await outbox.tick()
+    return {ok:true,message:'Queued in Assured Delivery.',outboxId:orders[0].id,outboxIds:orders.map(row=>row.id),state:'queued'}
   }
   function message(command,ctx,text,dst=0) {
-    return enqueue(command,ctx,globalThis.makeMessageClearPacket({src:ctx.person.unitId,dst:Number(dst)||0,prec:'R',msgType:0,text,t:Date.now()}),ctx.person.label+': '+text)
+    const saved=command.context;if(!saved)throw new Error('Refresh the display before sending a report.')
+    const base=command.action.split(':')[0],reply=saved.replies?.[base]||text,recipient=saved.recipientId??dst
+    return enqueue(command,ctx,globalThis.makeMessageClearPacket({src:saved.senderUnitId,dst:Number(recipient)||0,prec:'R',msgType:0,text:reply,t:Date.now()}),ctx.person.label+': '+reply)
+  }
+  async function enqueueReceipt(command,ctx,line,title) {
+    await globalThis.xcomPanelsContract.validateNativeReceipt(command,ctx,line)
+    const engine=globalThis.xsuiteAssuredDelivery,outbox=globalThis.xcomDelivery?.outbox?.()
+    if(!outbox)throw new Error('Assured Delivery is still starting.')
+    const now=Date.now(),order={...engine.nativeDeliveryOrder(line,{...command.context.route},await outbox.storage.number(),now),id:'panel:'+command.id,title,source:{module:'panels',record:command.id,panelId:command.panelId,profile:command.profile},expiresAt:command.expiresAt}
+    await outbox.storage.add([order]);await outbox.tick()
+    return {ok:true,message:'Native acknowledgement queued in Assured Delivery.',outboxId:order.id,outboxIds:[order.id],state:'queued'}
   }
   async function openRecord(record) {
     if(record.kind==='rayhunter'){if(!globalThis.xcomRayhunterAlerts?.open?.(record.id))throw new Error('That alert is no longer active.');return{ok:true,message:'Opened the selected security alert in XCOM.',state:'complete'}}
@@ -282,14 +310,14 @@
   async function perform(command,ctx,panel,claim) {
     const now=Date.now()
     if(!command?.id||!Number.isFinite(command.expiresAt)||!Number.isFinite(command.createdAt)||command.createdAt>command.expiresAt||command.expiresAt<=now||command.createdAt>now+5000)throw new Error('This panel action expired. Tap the current button again.')
-    if(!panel?.paired||panel.ownerApp!=='xcom'||panel.clientId!==ctx.cfg.clientId)throw new Error('This display is no longer owned by this XCOM client.');if(panel.permissions?.control===false)throw new Error('Touch control is disabled for this display.')
+    if(panel?.permissions?.view===false)throw new Error('Viewing is disabled for this display.');if(!panel?.paired||panel.ownerApp!=='xcom'||panel.clientId!==ctx.cfg.clientId)throw new Error('This display is no longer owned by this XCOM client.');if(panel.permissions?.control===false)throw new Error('Touch control is disabled for this display.')
     const takeover=command.profile==='alerts'&&command.binding&&Object.keys(command.binding).length===0&&panel?.alertTakeover?.enabled&&['rayhunter','sos'].includes(command.record?.kind)
     if(takeover)panel={...panel,binding:{},layout:{...panel.layout,bindings:{...panel.layout?.bindings,alerts:{}}}}
     const all=await catalog(ctx),frames=await build(ctx,panel,all),frame=frames[command.profile],button=frame?.buttons.find(b=>b.id===command.action)
     if(!button)throw new Error('The displayed action or record changed. Wait for the panel to refresh.')
     if(!command.record||command.record.kind!==frame.record?.kind||command.record.id!==frame.record?.id||command.record.revision!==frame.record?.revision)throw new Error('This record changed since it was displayed. Review its refreshed value.')
     if(command.binding&&hash(command.binding)!==hash(bindingFor(panel,command.profile)||{}))throw new Error('The panel assignment changed.')
-    if(!panel?.paired||panel.ownerApp!=='xcom'||panel.clientId!==ctx.cfg.clientId)throw new Error('This display is no longer owned by this XCOM client.');if(panel.permissions?.control===false)throw new Error('Touch control is disabled for this display.')
+    if(panel?.permissions?.view===false)throw new Error('Viewing is disabled for this display.');if(!panel?.paired||panel.ownerApp!=='xcom'||panel.clientId!==ctx.cfg.clientId)throw new Error('This display is no longer owned by this XCOM client.');if(panel.permissions?.control===false)throw new Error('Touch control is disabled for this display.')
     if(!await claim(command))return {ok:false,message:'This touch was already handled. Check the original result.'}
     const binding=bindingFor(panel,command.profile)||{},s=selected(all,command.profile,binding,ctx),data=s?.data,base=button.baseId
     let result
@@ -305,7 +333,7 @@
       result={ok:true,message:'Showing '+next.label,state:'complete'}
     } else if(base==='dispatch.ack') {
       const orderKey=s.kind==='sar'?data.orderKey:data.key
-      if(orderKey){const receipt=await globalThis.xcomDelivery.acknowledge(orderKey,{detail:'Acknowledged from XPanel.'});result=await enqueue(command,ctx,receipt.line,'Task acknowledgement')}
+      if(orderKey){await globalThis.xcomPanelsContract.validateReceiptContext(command,ctx);const receipt=await globalThis.xcomDelivery.acknowledge(orderKey,{detail:'Acknowledged from XPanel.',beforeCommit:proposal=>globalThis.xcomPanelsContract.validateNativeReceipt(command,ctx,proposal.line)});result=await enqueueReceipt(command,ctx,receipt.line,'Task acknowledgement')}
       if(s.kind==='sar')await globalThis.xcomSar.updateAssignmentStatus(s.id,'acknowledged')
       result ||= {ok:true,message:'Task acknowledgement saved in XCOM.',state:'complete'}
     } else if(base==='dispatch.progress'||base==='dispatch.complete') {
@@ -331,19 +359,24 @@
       await store.commit(op,state.version,eventIds)
       result={ok:true,message:'Signed supply transaction saved.',state:'complete'}
     } else throw new Error('This action is unavailable.')
-    const outcome={state:result.state||'complete',message:result.message,at:Date.now(),commandId:command.id,...(result.outboxId?{outboxId:result.outboxId}:{})}
+    const outcome={state:result.state||'complete',message:result.message,at:Date.now(),commandId:command.id,...(result.outboxId?{outboxId:result.outboxId}:{}),...(result.outboxIds?{outboxIds:result.outboxIds}:{})}
     results.set(command.panelId+':'+command.profile,outcome);const saved=read();saved.results=Object.fromEntries([...results].slice(-64));save(saved)
     return result
   }
   async function updateResults() {
     const outgoing=await globalThis.xcomDelivery?.listOutgoing?.()||[]
+    const ranks={queued:0,dispatching:1,transmitted:2,'bearer-acknowledged':3,'operator-acknowledged':4,acknowledged:4,delivered:5,complete:5}
     for(const result of results.values())if(result.outboxId) {
-      const order=outgoing.find(o=>o.id===result.outboxId);if(!order)continue
-      const states=list(order.recipients).map(r=>r.state),state=order.state||(['failed','expired','closed','operator-acknowledged','bearer-acknowledged','transmitted','queued'].find(s=>states.includes(s)))||'queued'
-      result.state=state.includes('operator-ack')?'acknowledged':state.includes('bearer-ack')?'transmitted':state
-      result.message=state.replaceAll('-',' ');result.at=order.updatedAt||order.lastAttemptAt||result.at
+      const ids=result.outboxIds?.length?result.outboxIds:[result.outboxId],orders=ids.map(id=>outgoing.find(order=>order.id===id)).filter(Boolean)
+      if(orders.length!==ids.length){result.state='unknown';result.message='One saved delivery part is unavailable.';continue}
+      const states=orders.flatMap(order=>list(order.recipients).map(recipient=>recipient.state)),failure=states.find(state=>['failed','expired','cancelled','closed'].includes(state))
+      const state=failure||(orders.some(order=>order.paused)?'paused':states.slice().sort((a,b)=>(ranks[a]??-1)-(ranks[b]??-1))[0])||'unknown'
+      result.state=state
+      result.message=state.replaceAll('-',' ')+(ids.length>1?' · '+ids.length+' parts':'')
+      result.at=Math.max(result.at,...orders.map(order=>Number(order.updatedAt||order.lastAttemptAt)||0))
     }
   }
-  function recordFailure(command,message){results.set(command.panelId+':'+command.profile,{state:'failed',message:short(message),at:Date.now(),commandId:command.id})};globalThis.xcomPanelSources={actionChoices,recordFailure,roles,titles,catalog,build,perform,bindingFor,openRecord,gps,fix,navigation,refreshPower,powerRequest,readSettings:read,saveSettings:save,updateResults,helper:()=>helper}
+
+  function recordFailure(command,message){results.set(command.panelId+':'+command.profile,{state:'failed',message:short(message),at:Date.now(),commandId:command.id})};globalThis.xcomPanelSources={actionChoices,recordFailure,roles,titles,catalog,build,perform,bindingFor,enqueueReceipt,openRecord,gps,fix,navigation,refreshPower,powerRequest,readSettings:read,saveSettings:save,updateResults,helper:()=>helper}
 })();
 

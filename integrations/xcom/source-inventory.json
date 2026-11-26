@@ -1,0 +1,55 @@
+{
+  "application": "xcom",
+  "canonicalApplicationRoot": "xcom/xcom",
+  "licenceBoundary": "Originating application and dependency licences remain in effect; the XPanel MIT licence does not replace them.",
+  "files": [
+    {
+      "path": "modules/panels/panels.js",
+      "sha256": "9f6f4dc5130c1eb4aea7cf69010180d2448406c218b461a9828fd92d535c583e",
+      "size": 37299
+    },
+    {
+      "path": "modules/shared/panels/panelsClient.js",
+      "sha256": "6d119be1d8b597771685a0686c6ca3578944766db2c93edac7569d5a8280befe",
+      "size": 31334
+    },
+    {
+      "path": "modules/shared/panels/panelsContext.js",
+      "sha256": "00dba58ee413b1e48913c1869af8bc320745a85a01cfdb70c485bcfdfd930465",
+      "size": 6483
+    },
+    {
+      "path": "modules/shared/panels/panelsMap.js",
+      "sha256": "72f122597a677f319f937aab91fee12bf65bda2b73f6b02ab5fa5d3e2f69ae48",
+      "size": 8324
+    },
+    {
+      "path": "modules/shared/panels/panelsPower.js",
+      "sha256": "78de0efaac8a66c13c6aa824b3e99f7caa2bd397f6523826a3aadf2eb8c0e47f",
+      "size": 10793
+    },
+    {
+      "path": "modules/shared/panels/panelsSources.js",
+      "sha256": "684a3817ffd9ddb32cd637c9a0043a43bbcfd725cd076be0cabec9891b7888da",
+      "size": 42914
+    },
+    {
+      "path": "styles/modules/panels.css",
+      "sha256": "a373b1108e966e8a9ebb951ca572a16af74a831e9d8f4f061ccffb3a5c7c00b5",
+      "size": 14241
+    }
+  ],
+  "requiredNativePatches": [
+    {
+      "path": "native-delivery-before-commit.patch",
+      "sha256": "b2868b2d6541644e6a714089e9c269b62532aa7989fb5f5edf3367c650288cff",
+      "targetRepository": "xcom",
+      "targetPath": "xcom/modules/shared/delivery/delivery.js",
+      "maintainedTargetSha256": "293444daf6a7e861f0d6688c4934f63a3f7f5cefaf04a25c907542882b129cb9",
+      "licenceBoundary": "Originating application and dependency licences remain in effect; the XPanel MIT licence does not replace them.",
+      "purpose": "Await the optional beforeCommit preflight before returning a reused receipt or mutating native receipt/order/history. Propagate rejection unchanged.",
+      "normalCallerBehavior": "No callback means the existing native acknowledgement flow is preserved."
+    }
+  ],
+  "hashRepresentation": "UTF-8 without BOM, CRLF normalized to LF; size is the length of these same normalized bytes."
+}

@@ -1,0 +1,23 @@
+Required native XCOM Assured Delivery preflight integration.
+Target repository: xcom; file: xcom/modules/shared/delivery/delivery.js.
+Apply once to the matching maintained native module; retain its existing licence.
+The optional awaited beforeCommit callback runs before returning a reused receipt
+and before writing a newly created receipt, order state or history. Callback
+rejection leaves those native records unchanged. Existing callers remain unchanged.
+
+--- a/xcom/modules/shared/delivery/delivery.js
++++ b/xcom/modules/shared/delivery/delivery.js
+@@ -274,11 +274,12 @@
+     if (!order) throw new Error('Delivery order not found')
+     const existingReceiptId = String(order.latestOperatorReceiptId || order.pendingReceiptId || '')
+     if (existingReceiptId) {
+       const existingReceipt = await get('receipts', existingReceiptId)
+-      if (existingReceipt) return { order, receipt: existingReceipt, line: encodeReceipt(existingReceipt), reused: true }
++      if (existingReceipt) { const result={order,receipt:existingReceipt,line:encodeReceipt(existingReceipt),reused:true};if(options.beforeCommit)await options.beforeCommit(result);return result }
+     }
+     const receipt = createReceipt(order, options.kind || 'operator-ack', options.detail || 'Explicitly acknowledged by the XCOM field operator.')
++    if(options.beforeCommit)await options.beforeCommit({order,receipt,line:encodeReceipt(receipt)})
+     await put('receipts', receipt)
+     order.state = receipt.kind === 'operator-ack' ? 'operator-acknowledged' : 'operator-rejected'
+     order.operatorAcknowledgedAt = receipt.kind === 'operator-ack' ? receipt.at : undefined
+     order.operatorRejectedAt = receipt.kind === 'operator-nak' ? receipt.at : undefined

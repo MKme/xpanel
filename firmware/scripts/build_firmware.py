@@ -44,13 +44,16 @@ def main():
     parser.add_argument("--package", action="store_true")
     parser.add_argument("--package-only", action="store_true")
     parser.add_argument("--board", choices=list(BOARDS), action="append")
+    parser.add_argument("--build-dir", type=Path, help="Owned local build output; defaults to PLATFORMIO_BUILD_DIR or .pio/build")
     args = parser.parse_args()
     boards = args.board or list(BOARDS)
     pio, python, esptool = local_tools()
     free = shutil.disk_usage(ROOT).free
     if free < 1024 * 1024 * 1024:
         raise SystemExit("At least 1 GiB free space is required for the task-owned build")
+    build_root = (args.build_dir or Path(os.environ.get("PLATFORMIO_BUILD_DIR", str(ROOT / ".pio/build")))).resolve()
     env = dict(os.environ, PLATFORMIO_SETTING_ENABLE_TELEMETRY="no", PLATFORMIO_SETTING_CHECK_PLATFORMIO_INTERVAL="0")
+    env["PLATFORMIO_BUILD_DIR"] = str(build_root)
     if not args.package_only:
         command = [str(pio), "run"]
         for board in boards:
@@ -72,7 +75,7 @@ def main():
         shutil.copyfile(source,destination)
         manifest["licenses"].append({"path":destination.relative_to(release_root).as_posix(),"sha256":digest(destination),"size":destination.stat().st_size})
     for board in boards:
-        build = ROOT / ".pio/build" / board
+        build = build_root / board
         output = release_root / VERSION / board
         output.mkdir(parents=True, exist_ok=True)
         sources = [(0x1000, build / "bootloader.bin"), (0x8000, build / "partitions.bin"),

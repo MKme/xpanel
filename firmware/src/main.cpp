@@ -42,8 +42,13 @@ const xpanel::Point calibrationTargets[3]={{24,66},{294,66},{160,205}};
 struct Config { String ssid,password,hostId,host,ca,token,pairCode; uint16_t port=8114; bool active=false; } cfg;
 struct Line { String label,value,tone; };
 struct Button { String id,label,color; bool confirm=false; };
+
+struct MapSegment { int16_t x0=0,y0=0,x1=0,y1=0;uint8_t kind=0; };
+struct MapMarker { int16_t x=0,y=0;String label; };
+
 struct Frame { String title="XPANEL",profile="radio",baseProfile="radio",layout="standard",frameId,record;
  String metricLabel,metricValue,metricUnit,navLabel,distance,trendLabel;float bearing=0,trend[24]={0},progress=-1;int trendCount=0;bool hasBearing=false,takeover=false;
+ String mapKey,mapStatus,mapScale;MapSegment mapSegments[88];MapMarker mapMarkers[8];int mapSegmentCount=0,mapMarkerCount=0,mapScalePixels=40,mapElapsed=-1;int16_t mapTargetX=0,mapTargetY=0,mapPositionX=0,mapPositionY=0;uint64_t mapGpsAt=0;bool hasMap=false,mapHasPosition=false;
  Line lines[4];Button buttons[4];int lineCount=0,buttonCount=0;uint64_t updatedAt=0;bool sourceOnline=false;
 } frame;
 String currentSerialOp,lastTlsError;
@@ -60,7 +65,7 @@ int networkMode=0,networkPage=0,networkCount=0,keyPage=0;
 String networkNames[18],networkPassword,selectedSsid;
 bool networkScanPending=false;
 struct NetworkRequest {
- uint32_t ticket=0,generation=0,queuedAt=0;bool action=false,internal=false,saved=false;
+ uint32_t ticket=0,generation=0,queuedAt=0;bool action=false,internal=false,saved=false,verified=false,calibrated=false;
  uint16_t port=8114;char host[254]={0},ca[6001]={0},token[257]={0},identity[32]={0},body[3072]={0},lcd[12]={0},color[5]={0};bool invert=false;
 };
 struct NetworkReply {
@@ -75,7 +80,7 @@ bool activeRequestAction=false;
 uint32_t httpRequestCount=0,uiLoopMaxMs=0,fullScreenClears=0,regionPaints=0;
 xpanel::CellCache cells[80];
 int paintedView=-1,paintedBodyMode=-1,paintedCalibrationStep=-1,pressedButton=-1,pressedTab=-1;
-String downActionId,downProfile,downFrameId,downRecord;
+String downActionId,downProfile,downFrameId,downRecord;int readingsPage=0;bool navigationMap=true;
 String displayOrder="auto",detectedController="unknown",appliedDisplayOrder="bgr";
 int8_t displayInvert=-1;bool appliedDisplayInvert=false;
 uint8_t lcdId04[4]={0},lcdIdD3[4]={0};uint32_t displayTestUntilMs=0;
@@ -91,7 +96,7 @@ static NetworkRequest* snapshotRequest(bool action) {
  request->generation=transport.generation();request->queuedAt=millis();request->action=action;request->saved=cfg.active;request->port=cfg.port;
  cfg.host.toCharArray(request->host,sizeof(request->host));cfg.ca.toCharArray(request->ca,sizeof(request->ca));
  cfg.token.toCharArray(request->token,sizeof(request->token));deviceId.toCharArray(request->identity,sizeof(request->identity));
- detectedController.toCharArray(request->lcd,sizeof(request->lcd));appliedDisplayOrder.toCharArray(request->color,sizeof(request->color));request->invert=appliedDisplayInvert;return request;
+ detectedController.toCharArray(request->lcd,sizeof(request->lcd));appliedDisplayOrder.toCharArray(request->color,sizeof(request->color));request->invert=appliedDisplayInvert;request->verified=displayVerified;request->calibrated=calibration.valid;return request;
 }
 static bool dispatchRequest(NetworkRequest* request) {
  if(!request||!networkRequests||!networkReplies){discardRequest(request);return false;}
@@ -111,6 +116,7 @@ static void performNetworkRequest(const NetworkRequest& request,NetworkReply& re
  if(!http.begin(client,url)){strlcpy(reply.error,"Cannot start trusted connection",sizeof(reply.error));return;}
  http.addHeader("Authorization",String("Bearer ")+request.token);http.addHeader("X-XPanel-Device",request.identity);
  http.addHeader("X-XPanel-LCD",request.lcd);http.addHeader("X-XPanel-Color",request.color);http.addHeader("X-XPanel-Invert",request.invert?"1":"0");
+ http.addHeader("X-XPanel-Display-Verified",request.verified?"1":"0");http.addHeader("X-XPanel-Calibrated",request.calibrated?"1":"0");
  if(request.saved)http.addHeader("X-XPanel-Settings-Saved","1");
  if(request.action){http.addHeader("Content-Type","application/json");reply.httpStatus=http.POST(String(request.body));}
  else reply.httpStatus=http.GET();
@@ -264,15 +270,50 @@ static void drawTrend(int x,int y,int width,int height){
   for(int i=1;i<frame.trendCount;i++){int nx=x+i*(width-1)/(frame.trendCount-1),ny=y+height-2-int((frame.trend[i]-low)/range*(height-4));tft.drawLine(px,py,nx,ny,ACCENT);px=nx;py=ny;}
  }regionPaints++;
 }
+
+static void drawOperationalMap(){
+ const int x=8,y=52;bool current=xpanel::mapPositionCurrent(epochMs(),frame.mapGpsAt,linkOnline&&frame.sourceOnline)&&frame.mapStatus=="current";
+ String state=frame.mapGpsAt?(current?"GPS":"LAST KNOWN"):"GPS WAITING";
+ String key=frame.mapKey+":"+state;
+ if(cells[46].update(key.c_str(),ACCENT,BG,LINE,0)){
+  tft.fillRect(x,y,304,80,BG);
+  tft.setTextColor(MUTED,BG);tft.drawString("OFFLINE VECTORS",x,y,1);tft.drawString("NORTH-UP",x+249,y,1);
+  for(int i=0;i<frame.mapSegmentCount;i++){const auto& s=frame.mapSegments[i];tft.drawLine(x+s.x0,y+s.y0,x+s.x1,y+s.y1,s.kind==1?WARN:s.kind==2?LINE:ACCENT);}
+  for(int i=0;i<frame.mapMarkerCount;i++){const auto& m=frame.mapMarkers[i];tft.drawCircle(x+m.x,y+m.y,2,MUTED);if(i<2&&m.label.length()) {tft.setTextColor(MUTED,BG);tft.drawString(fit(m.label,66,1),x+constrain(int(m.x)+4,2,235),y+constrain(int(m.y)-8,10,57),1);}}
+  tft.drawCircle(x+frame.mapTargetX,y+frame.mapTargetY,5,WARN);tft.drawLine(x+frame.mapTargetX-3,y+frame.mapTargetY,x+frame.mapTargetX+3,y+frame.mapTargetY,WARN);tft.drawLine(x+frame.mapTargetX,y+frame.mapTargetY-3,x+frame.mapTargetX,y+frame.mapTargetY+3,WARN);
+  if(frame.mapHasPosition){int px=x+frame.mapPositionX,py=y+frame.mapPositionY;if(current){tft.fillCircle(px,py,4,ACCENT);tft.drawCircle(px,py,6,INK);}else{tft.drawLine(px-4,py-4,px+4,py+4,WARN);tft.drawLine(px-4,py+4,px+4,py-4,WARN);}}
+  tft.drawFastHLine(x+244,y+66,frame.mapScalePixels,INK);tft.drawFastVLine(x+244,y+63,4,INK);tft.drawFastVLine(x+244+frame.mapScalePixels,y+63,4,INK);
+  invalidateCells(47,48);regionPaints++;
+ }
+ uint64_t seconds=frame.mapGpsAt?xpanel::observedAgeSeconds(epochMs(),frame.mapGpsAt):0;
+ String age=frame.mapGpsAt?(seconds<60?String(unsigned(seconds))+"s":String(unsigned(seconds/60))+"m"):"--";
+ String summary=state+" "+age;if(current&&frame.distance.length())summary+="  "+frame.distance;
+ if(frame.mapElapsed>=0)summary+="  "+String(frame.mapElapsed/60)+"m";
+ cell(47,summary,x,y+69,237,11,current?MUTED:WARN,1);
+ cell(48,frame.mapScale,x+244,y+69,60,11,INK,1);
+}
+static void drawLongReadings(int page){
+ for(int row=0;row<2;row++){
+  int index=page*2+row,y=52+row*41;bool present=index<frame.lineCount;
+  String value=present?frame.lines[index].value:"",first=value,second;
+  if(tft.textWidth(first,2)>300){while(first.length()&&tft.textWidth(first,2)>300)first.remove(first.length()-1);int space=first.lastIndexOf(' ');if(space>int(first.length()/2))first=first.substring(0,space);second=value.substring(first.length());second.trim();}
+  cell(50+row*3,present?frame.lines[index].label:"",8,y,304,9,MUTED,1);
+  cell(51+row*3,first,8,y+9,304,16,INK,2);
+  cell(52+row*3,second,8,y+25,304,16,INK,2);
+ }
+}
+
 static void drawMain(){
  bool freshView=ensureView(0);
  if(freshView){tft.drawFastHLine(0,24,320,LINE);tft.drawFastHLine(0,211,320,LINE);}
  cell(0,frame.title,8,0,238,24,ACCENT);
  cell(1,linkOnline?"LAN":"WAIT",255,1,60,22,linkOnline?ACCENT:WARN,2,PANEL,linkOnline?LINE:WARN);
  for(int i=0;i<2;i++){auto r=xpanel::tabRect(i);bool pressed=pressedTab==i;cell(2+i,i==0?"<":">",r.x,r.y,r.w,r.h,pressed?BG:ACCENT,2,pressed?ACCENT:PANEL,ACCENT);}
- String role=frame.profile;role.toUpperCase();if(frame.takeover)role="! "+role;
- cell(4,role,54,26,212,23,ACCENT,2,PANEL,LINE);
- int mode=!configured?0:!paired?1:frame.layout=="navigation"?3:frame.layout=="metric"?4:2;
+ bool appStale=xpanel::appSourceStale(paired,linkOnline,frame.sourceOnline,millis(),lastFrameMs);
+ String role=frame.profile;role.toUpperCase();if(frame.takeover)role="! "+role;if(appStale)role="APP STALE / "+role;
+ if(frame.layout=="metric")role+=readingsPage?String(" / READ ")+String(readingsPage)+"/2":" / TAP READ";else if(frame.layout=="navigation"&&frame.hasMap)role+=navigationMap?" / MAP":" / DETAIL";
+ cell(4,role,54,26,212,23,appStale?WARN:ACCENT,2,PANEL,appStale?WARN:LINE);
+ int mode=!configured?0:!paired?1:frame.layout=="navigation"?(frame.hasMap&&navigationMap?5:3):frame.layout=="metric"?(readingsPage?5+readingsPage:4):2;
  if(paintedBodyMode!=mode){if(paintedBodyMode>=0)tft.fillRect(0,51,320,160,BG);invalidateCells(10,59);paintedBodyMode=mode;}
  if(mode==0){
   cell(25,"XTOC / XCOM",10,59,300,34,INK,4);cell(26,"Open Panels to add this display",10,95,300,25,ACCENT);
@@ -280,23 +321,28 @@ static void drawMain(){
  }else if(mode==1){
   cell(25,"Pairing with your app",10,62,300,28,INK);cell(26,cfg.pairCode.length()?cfg.pairCode:"Connecting...",24,99,280,36,ACCENT,4);cell(27,connectionText,10,150,300,28,MUTED);
  }else{
-  bool compact=mode>=3;
+  bool compact=mode==3||mode==4;
+  if(mode==5)drawOperationalMap();else if(mode==6||mode==7)drawLongReadings(mode-6);
   if(mode==3){drawBearing(8,52,52,40);cell(42,frame.navLabel.length()?frame.navLabel:frame.metricLabel,68,52,244,12,MUTED,1);cell(43,frame.distance.length()?frame.distance:frame.metricValue,68,65,244,27,INK,4);}
-  else if(mode==4){bool trend=frame.trendCount>=2;cell(42,frame.metricLabel,8,52,304,12,MUTED,1);cell(43,frame.metricValue+(frame.metricUnit.length()?" "+frame.metricUnit:""),8,65,trend?182:304,27,INK,4);if(trend)drawTrend(196,65,116,26);}
-  for(int i=0;i<4;i++){bool present=i<frame.lineCount;uint16_t color=present&&frame.lines[i].tone=="danger"?BAD:present&&frame.lines[i].tone=="warning"?WARN:INK;
-   int x=compact?8+(i%2)*156:8,y=compact?94+(i/2)*20:53+i*20;
-   cell(10+i*2,present?frame.lines[i].label:"",x,y,compact?66:115,20,MUTED,compact?1:2);
-   cell(11+i*2,present?frame.lines[i].value:"",compact?x+68:125,y,compact?80:187,20,color,2);
+  else if(mode==4){bool trend=frame.trendCount>=2;cell(42,frame.metricLabel,8,52,304,9,MUTED,1);cell(43,frame.metricValue+(frame.metricUnit.length()?" "+frame.metricUnit:""),8,61,trend?182:304,27,INK,4);if(trend)drawTrend(196,61,116,26);}
+  if(mode!=5&&mode!=6&&mode!=7)for(int i=0;i<4;i++){bool present=i<frame.lineCount;uint16_t color=present&&frame.lines[i].tone=="danger"?BAD:present&&frame.lines[i].tone=="warning"?WARN:INK;
+   int x=compact?8+(i%2)*156:8,y=compact?88+(i/2)*24:53+i*20;
+   cell(10+i*2,present?frame.lines[i].label:"",x,y,compact?148:115,compact?8:20,MUTED,compact?1:2);
+   cell(11+i*2,present?frame.lines[i].value:"",compact?x:125,compact?y+8:y,compact?148:187,compact?16:20,color,2);
   }
-  for(int i=0;i<4;i++){auto r=xpanel::buttonRect(i);bool present=i<frame.buttonCount,pressed=present&&pressedButton==i,ready=actionsReady();uint16_t accent=present?parseColor(frame.buttons[i].color,ACCENT):ACCENT;
+  for(int i=0;i<4;i++){auto r=xpanel::buttonRect(i);bool present=i<frame.buttonCount,pressed=present&&pressedButton==i,ready=actionsReady()&&(!present||!frame.hasMap||!xpanel::positionAction(frame.buttons[i].id.c_str())||xpanel::mapPositionCurrent(epochMs(),frame.mapGpsAt,linkOnline&&frame.sourceOnline));uint16_t accent=present?parseColor(frame.buttons[i].color,ACCENT):ACCENT;
    cell(20+i,present?frame.buttons[i].label:"",r.x,r.y,r.w,r.h,pressed?BG:ready?INK:MUTED,2,pressed?accent:present?PANEL:BG,present?(ready?accent:LINE):0);
   }
   String progress=frame.progress>=0?String(frame.progress,1):"none";
   if(cells[44].update(progress.c_str(),ACCENT,BG,0,0)){tft.fillRect(8,208,304,3,BG);if(frame.progress>=0)tft.fillRect(8,208,int(304*constrain(frame.progress,0.0f,100.0f)/100),3,ACCENT);regionPaints++;}
  }
  String age="";if(paired&&frame.updatedAt){uint64_t seconds=xpanel::observedAgeSeconds(epochMs(),frame.updatedAt);if(seconds<60)age=String(unsigned(seconds))+"s";else if(seconds<3600)age=String(unsigned(seconds/60))+"m";else age=String(unsigned(seconds/3600))+"h";}
- String footer=resultText;if(!linkOnline&&configured)footer=connectionText;else if(paired&&!calibration.valid)footer="Tap screen to set up touch";
- cell(30,footer,8,213,267,25,linkOnline?MUTED:WARN);cell(31,age,280,213,39,25,MUTED);
+ String footer=resultText;
+ auto footerState=xpanel::footerState(configured,paired,linkOnline,frame.sourceOnline,calibration.valid,millis(),lastFrameMs);
+ if(footerState==xpanel::FooterState::LinkLost)footer=connectionText;
+ else if(footerState==xpanel::FooterState::Calibration)footer="Tap screen to set up touch";
+ else if(footerState==xpanel::FooterState::AppStale)footer="APP STALE - "+(age.length()?String("data ")+age+" old":String("source age unknown"));
+ cell(30,footer,8,213,267,25,appStale||!linkOnline?WARN:MUTED);cell(31,age,280,213,39,25,appStale?WARN:MUTED);
 }
 static bool containsId(const uint8_t bytes[4],uint8_t a,uint8_t b){for(int i=0;i<3;i++)if(bytes[i]==a&&bytes[i+1]==b)return true;return false;}
 static void probeDisplay(){
@@ -336,7 +382,8 @@ static bool setDisplayMode(cJSON* data,bool persist,bool preserveVerified=false)
  uint8_t value=order=="rgb"?1:order=="bgr"?2:0;
  bool saved=true;if(prefs.getUChar("lcdOrder",255)!=value)saved=prefs.putUChar("lcdOrder",value)==1;
  if(prefs.getChar("lcdInvert",-2)!=inv)saved=(prefs.putChar("lcdInvert",inv)==1)&&saved;
- if(saved&&order!="auto"&&inv>=0){displayVerified=true;if(!prefs.getBool("lcdVerified",false))prefs.putBool("lcdVerified",true);}
+ bool verify=prop(data,"verified")?flag(data,"verified"):order!="auto"&&inv>=0;
+ if(saved&&order!="auto"&&inv>=0){if(prefs.getBool("lcdVerified",!verify)!=verify)saved=(prefs.putBool("lcdVerified",verify)==1)&&saved;displayVerified=saved&&verify;}
  return saved;
 }
 static uint16_t parseColor(const String& value,uint16_t fallback){
@@ -399,6 +446,15 @@ static void readFrame(cJSON* state) {
  cJSON* metric=prop(f,"metric");frame.metricLabel=str(metric,"label");frame.metricValue=str(metric,"value");if(cJSON_IsNumber(prop(metric,"value")))frame.metricValue=String(number(metric,"value"));frame.metricUnit=str(metric,"unit");
  cJSON* bearing=prop(f,"bearing");frame.hasBearing=cJSON_IsNumber(prop(bearing,"degrees"));frame.bearing=number(bearing,"degrees");frame.distance=str(bearing,"distance");if(cJSON_IsNumber(prop(bearing,"distance")))frame.distance=String(number(bearing,"distance"));frame.navLabel=str(bearing,"label");
  cJSON* trend=prop(f,"trend");frame.trendLabel=str(trend,"label");frame.trendCount=0;list=prop(trend,"values");cJSON_ArrayForEach(item,list){if(frame.trendCount==24)break;if(cJSON_IsNumber(item)&&isfinite(item->valuedouble))frame.trend[frame.trendCount++]=item->valuedouble;}
+
+ cJSON* map=prop(f,"mapSnippet");frame.hasMap=false;frame.mapHasPosition=false;frame.mapSegmentCount=frame.mapMarkerCount=0;
+ if(cJSON_IsObject(map)&&str(map,"source")=="operational-vectors"&&number(map,"width")==304&&number(map,"height")==80&&flag(map,"northUp")&&cJSON_Compare(prop(f,"record"),prop(map,"record"),true)){
+  auto point=[](cJSON* p,int16_t& x,int16_t& y){if(!cJSON_IsArray(p)||cJSON_GetArraySize(p)!=2)return false;cJSON* a=cJSON_GetArrayItem(p,0);cJSON* b=cJSON_GetArrayItem(p,1);if(!cJSON_IsNumber(a)||!cJSON_IsNumber(b)||!xpanel::validMapPoint(a->valuedouble,b->valuedouble))return false;x=int16_t(a->valuedouble);y=int16_t(b->valuedouble);return true;};
+  frame.hasMap=point(prop(map,"target"),frame.mapTargetX,frame.mapTargetY);frame.mapHasPosition=point(prop(map,"position"),frame.mapPositionX,frame.mapPositionY);frame.mapKey=str(map,"visualRevision");frame.mapStatus=str(map,"status","waiting");frame.mapGpsAt=uint64_t(max(0.0,number(map,"gpsAt")));frame.mapScale=str(prop(map,"scale"),"label");frame.mapScalePixels=constrain(int(number(prop(map,"scale"),"pixels",40)),1,56);frame.mapElapsed=int(number(map,"elapsedSeconds",-1));
+  cJSON* segments=prop(map,"segments");cJSON_ArrayForEach(item,segments){if(frame.mapSegmentCount>=88)break;cJSON* p=prop(item,"points");if(!cJSON_IsArray(p)||cJSON_GetArraySize(p)!=4)continue;double v[4];bool valid=true;for(int i=0;i<4;i++){cJSON* n=cJSON_GetArrayItem(p,i);if(!cJSON_IsNumber(n)){valid=false;break;}v[i]=n->valuedouble;}if(!valid||!xpanel::validMapPoint(v[0],v[1])||!xpanel::validMapPoint(v[2],v[3]))continue;auto& segment=frame.mapSegments[frame.mapSegmentCount++];segment.x0=v[0];segment.y0=v[1];segment.x1=v[2];segment.y1=v[3];String kind=str(item,"kind");segment.kind=kind=="track"?1:kind=="area"?2:0;}
+  cJSON* markers=prop(map,"markers");cJSON_ArrayForEach(item,markers){if(frame.mapMarkerCount>=8)break;double x=number(item,"x",-1),y=number(item,"y",-1);if(!xpanel::validMapPoint(x,y))continue;auto& marker=frame.mapMarkers[frame.mapMarkerCount++];marker.x=x;marker.y=y;marker.label=str(item,"label");}
+ }
+
  frame.progress=number(prop(f,"progress"),"value",-1);
  lastFrameMs=millis();cJSON* result=prop(state,"lastResult");if(cJSON_IsObject(result))resultText=str(result,"message",str(result,"state","Ready"));else if(frame.sourceOnline)resultText=profileName.length()?profileName:"Ready - hold footer for Wi-Fi";else resultText="Waiting for app data";
  // Only the host's latest matching genuine app result may replace the command journal state.
@@ -499,8 +555,10 @@ static void onTouchRelease(int x,int y,uint32_t held) {
   if(y>=211&&held>=1500){openNetwork();return;}
   if(!paired)return;
   for(int i=0;i<2;i++)if(xpanel::tabRect(i).contains(x,y)){int index=0;for(int n=0;n<pageCount;n++)if(pages[n]==frame.baseProfile)index=n;sendAction("panel.profile",pages[xpanel::cyclePage(index,pageCount,i==1)],true);return;}
+  if(xpanel::detailTabRect().contains(x,y)){if(frame.layout=="metric")readingsPage=(readingsPage+1)%3;else if(frame.layout=="navigation"&&frame.hasMap)navigationMap=!navigationMap;dirty=true;return;}
   for(int i=0;i<frame.buttonCount;i++)if(xpanel::buttonRect(i).contains(x,y)){
     if(downGeneration!=transport.generation()||downActionId!=frame.buttons[i].id||downProfile!=frame.profile){resultText="Action changed - tap again";dirty=true;return;}
+    if(frame.hasMap&&xpanel::positionAction(frame.buttons[i].id.c_str())&&!xpanel::mapPositionCurrent(epochMs(),frame.mapGpsAt,linkOnline&&frame.sourceOnline)){resultText="Wait for current GPS";dirty=true;return;}
     if(frame.buttons[i].confirm&&held<1000){resultText="Hold this button to confirm";dirty=true;return;}
     sendAction(downActionId,downProfile,false,downFrameId,downRecord);return;
   }

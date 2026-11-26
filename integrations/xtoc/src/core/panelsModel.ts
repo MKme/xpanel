@@ -1,3 +1,4 @@
+import type { PanelMapInput, PanelMapSnippet } from './panelsMap'
 export const PANEL_PROFILES = ['radio', 'team', 'dispatch', 'alerts', 'power', 'navigation', 'supply'] as const
 export type PanelProfile = typeof PANEL_PROFILES[number]
 export const PANEL_ROLE_INFO: Record<PanelProfile, { label: string; description: string }> = {
@@ -10,7 +11,7 @@ export type PanelButton = { id: string; label: string; color?: string; confirm?:
 export const PANEL_ACTIONS: Record<PanelProfile, PanelButton[]> = {
   radio: [{ id: 'radio.received', label: 'Received' }, { id: 'radio.checkpoint', label: 'At checkpoint' }, { id: 'radio.supplies', label: 'Need supplies', confirm: true }, { id: 'radio.recipient', label: 'Next recipient' }, { id: 'radio:checkin', label: 'Check in OK' }, { id: 'panel.open', label: 'Open messages' }],
   team: [{ id: 'team.request', label: 'Request check-in', confirm: true }, { id: 'team.next', label: 'Next person' }, { id: 'team.map', label: 'Open map' }, { id: 'radio:checkin', label: 'Check in OK' }, { id: 'panel.open', label: 'Open person' }],
-  dispatch: [{ id: 'dispatch.received', label: 'Acknowledge', confirm: true }, { id: 'dispatch.progress', label: 'In progress', confirm: true }, { id: 'dispatch.complete', label: 'Complete', confirm: true }, { id: 'dispatch.next', label: 'Next task' }, { id: 'panel.open', label: 'Open task' }],
+  dispatch: [{ id: 'dispatch.received', label: 'Report received', confirm: true }, { id: 'dispatch.progress', label: 'Report progress', confirm: true }, { id: 'dispatch.complete', label: 'Report complete', confirm: true }, { id: 'dispatch.next', label: 'Next task' }, { id: 'panel.open', label: 'Open task' }],
   alerts: [{ id: 'alerts.ack', label: 'Acknowledge' }, { id: 'power.ack', label: 'Acknowledge warning' }, { id: 'alerts.next', label: 'Next alert' }, { id: 'panel.open', label: 'Open event' }],
   power: [{ id: 'power.next', label: 'Switch equipment' }, { id: 'power.trend', label: 'Trend / readings' }, { id: 'power.ack', label: 'Acknowledge warning' }, { id: 'panel.open', label: 'Open equipment' }],
   navigation: [{ id: 'navigation.next', label: 'Next waypoint' }, { id: 'navigation.arrived', label: 'Report arrival', confirm: true }, { id: 'panel.open', label: 'Open map' }],
@@ -20,9 +21,9 @@ export const PANEL_DEFAULT_BUTTONS: Record<PanelProfile, string[]> = { radio: ['
 export type PanelTheme = typeof PANEL_THEME
 export type PanelSendContext = { senderUnitId: number; adapter: PanelAdapter; teamId: string; route: import('./delivery').DeliveryRoute; mode: 'C' | 'S'; kid?: number; recipientId?: string | number; replies: Record<string, string> }
 export type PanelLayout = { labels?: Record<string, string>; colors?: Record<string, string>; buttons?: Partial<Record<PanelProfile, PanelButton[]>>; pages?: PanelProfile[]; bindings?: Partial<Record<PanelProfile, PanelBinding>> }
-export type PanelConfiguration = { binding?: PanelBinding; profileName?: string; theme?: PanelTheme; buttons?: PanelButton[]; layout?: PanelLayout; alertTakeover?: { enabled: boolean; minPriority: 'warning' | 'critical'; holdSeconds: number }; display?: { colorOrder: 'auto' | 'rgb' | 'bgr'; invert: 'auto' | boolean } }
+export type PanelConfiguration = { permissions?: { view?: boolean; control?: boolean }; binding?: PanelBinding; profileName?: string; theme?: PanelTheme; buttons?: PanelButton[]; layout?: PanelLayout; alertTakeover?: { enabled: boolean; minPriority: 'warning' | 'critical'; holdSeconds: number }; display?: { colorOrder: 'auto' | 'rgb' | 'bgr'; invert: 'auto' | boolean } }
 export type PanelLine = { label: string; value: string; tone?: 'normal' | 'good' | 'warning' | 'danger' }
-export type PanelFrame = { title: string; lines: PanelLine[]; buttons: PanelButton[]; updatedAt: number; context?: PanelSendContext; layout?: 'standard' | 'metric' | 'navigation'; metric?: { label: string; value: string; unit?: string }; bearing?: { degrees: number; distance: string; label?: string }; trend?: { label: string; unit?: string; values: number[] }; record?: PanelRecord; priority?: 'normal' | 'warning' | 'critical'; actionResult?: { state: string; message: string; at: number; commandId?: string; outboxId?: string }; progress?: { value: number; label?: string } }
+export type PanelFrame = { mapInput?: PanelMapInput; mapSnippet?: PanelMapSnippet; title: string; lines: PanelLine[]; buttons: PanelButton[]; updatedAt: number; context?: PanelSendContext; layout?: 'standard' | 'metric' | 'navigation'; metric?: { label: string; value: string; unit?: string }; bearing?: { degrees: number; distance: string; label?: string }; trend?: { label: string; unit?: string; values: number[] }; record?: PanelRecord; priority?: 'normal' | 'warning' | 'critical'; actionResult?: { state: string; message: string; at: number; commandId?: string; outboxId?: string }; progress?: { value: number; label?: string } }
 export type PanelFrames = Record<PanelProfile, PanelFrame>
 export type PanelCommand = { id: string; panelId: string; action: string; profile: PanelProfile; createdAt: number; expiresAt: number; binding?: PanelBinding; record?: PanelRecord; context?: PanelSendContext; frameId?: string; profileName?: string }
 export type PanelAdapter = 'halow' | 'meshtastic' | 'meshcore' | 'reticulum'
@@ -91,6 +92,7 @@ export function bindingForRole(config: PanelConfiguration | undefined, role: Pan
   return binding?.sourceType === 'overview' || !binding?.sourceId ? undefined : binding
 }
 export function configurePanelFrame(frame: PanelFrame, role: PanelProfile, config?: PanelConfiguration): PanelFrame {
+  if (config?.permissions?.view === false) return { title: 'Display paused', lines: [{ label: 'Viewing', value: 'Disabled in the application' }], buttons: [], updatedAt: 0 }
   const labels = config?.layout?.labels || {}, configured = config?.layout?.buttons?.[role] || (config?.binding?.role === role ? config.buttons : undefined)
   const desired: PanelButton[] = configured || PANEL_DEFAULT_BUTTONS[role].map(id => ({ id, label: '' }))
   const buttons = desired.flatMap(button => { const action = frame.buttons.find(value => value.id === button.id); return action ? [{ ...action, label: short(button.label || action.label, 24), ...(button.color ? { color: button.color } : {}), confirm: action.confirm || button.confirm }] : [] }).slice(0, 4)

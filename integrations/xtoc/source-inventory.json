@@ -1,0 +1,68 @@
+{
+  "application": "xtoc",
+  "canonicalApplicationRoot": "XTOC/xtoc-web",
+  "licenceBoundary": "Originating application and dependency licences remain in effect; the XPanel MIT licence does not replace them.",
+  "files": [
+    {
+      "path": "src/components/PanelAssignmentDialog.tsx",
+      "sha256": "3611903c65d4b8c2fe3ba0c97543e2cf82624b24a670f6e6adebd0c33458d8d9",
+      "size": 4442
+    },
+    {
+      "path": "src/components/PanelSetup.tsx",
+      "sha256": "74a22a09996e5873a854804a5479fa2fea78d37bf1be7d9c843d7dce2c9d0134",
+      "size": 10577
+    },
+    {
+      "path": "src/core/panels.ts",
+      "sha256": "00e22dd300bb037a7533e7a3ea91ce15276ef9a7aa742b02ea2e1943756a5664",
+      "size": 32239
+    },
+    {
+      "path": "src/core/panelsContext.ts",
+      "sha256": "481e6a5a25818b8669d7ac54e742de8f4ae03cb07e5875f5bc03c9889e55b94d",
+      "size": 377
+    },
+    {
+      "path": "src/core/panelsData.ts",
+      "sha256": "6271b18f5e1aaa47fafe973ba4d534117ccbf4f7618e7a3f7754d2b121fba24a",
+      "size": 48469
+    },
+    {
+      "path": "src/core/panelsMap.ts",
+      "sha256": "5ee2fd46b8779a67333f14c5d1e338b48a0b0dff6ce81497b282b231da4194fe",
+      "size": 8703
+    },
+    {
+      "path": "src/core/panelsModel.ts",
+      "sha256": "6d2c3b2736de562234995460f96f5dbb681c1247787b6d86a118566c54527610",
+      "size": 13681
+    },
+    {
+      "path": "src/core/panelsPublish.ts",
+      "sha256": "12b49856f910c9b263c5ada23dc05cd78a2b37f1dfd2dcd852fb9ef25e7555a8",
+      "size": 1807
+    },
+    {
+      "path": "src/core/usePanelSource.ts",
+      "sha256": "f93939d45a78902a76fa470b753d3512e8d310721f08ff039171de38c7f70c18",
+      "size": 812
+    },
+    {
+      "path": "src/pages/PanelsManager.tsx",
+      "sha256": "1ff97e9e405451b7d31db6728d19e807ec972f3dc10d383cf3e14c11b83d2448",
+      "size": 29627
+    },
+    {
+      "path": "src/pages/PanelsPage.css",
+      "sha256": "41414eb8d8b6d70e23598c41f358a83024a0dca1f750a4c3fd17d274343621c7",
+      "size": 20208
+    },
+    {
+      "path": "src/pages/PanelsPage.tsx",
+      "sha256": "c41899fef2720f4e1e9ac864afe1ec72caa71fd21b2717ce4240916671a7e96e",
+      "size": 62
+    }
+  ],
+  "hashRepresentation": "UTF-8 without BOM, CRLF normalized to LF; size is the length of these same normalized bytes."
+}

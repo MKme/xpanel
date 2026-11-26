@@ -1,0 +1,19 @@
+{
+  "purpose": "Maintained offline application packaging reference sources",
+  "licenceBoundary": "Original packaging source retains its existing licence; external installer components retain their own source and notices.",
+  "files": [
+    {
+      "path": "stage-xpanel.ps1",
+      "canonicalPath": "XTOC/scripts/stage-xpanel.ps1",
+      "sha256": "1ec07d271487e9fab4dfda5dc36ed991e008977e84089a21f5027521f4571f4c",
+      "size": 8751
+    },
+    {
+      "path": "build-xpanel-installer.ps1",
+      "canonicalPath": "XTOC/scripts/build-xpanel-installer.ps1",
+      "sha256": "283c693afcdad4a1757481a4e4a50e9da4023fac81d4082eb404e3dbeef5f27a",
+      "size": 6067
+    }
+  ],
+  "hashRepresentation": "UTF-8 without BOM, CRLF normalized to LF; size is the length of these same normalized bytes."
+}

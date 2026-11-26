@@ -28,8 +28,9 @@ from urllib.parse import parse_qs, urlparse
 
 VERSION = "0.1.0"
 PROFILES = ("radio", "team", "dispatch", "alerts", "power", "navigation", "supply")
-RESULT_STATES = ("pending", "accepted", "queued", "transmitted", "acknowledged", "delivered", "failed", "unknown")
+RESULT_STATES = ("pending", "accepted", "complete", "queued", "dispatching", "transmitted", "bearer-acknowledged", "operator-acknowledged", "acknowledged", "delivered", "failed", "expired", "cancelled", "closed", "paused", "unknown")
 MAX_BODY = 65536
+BODY_READ_TIMEOUT = 3.0
 
 
 def now_ms():
@@ -145,6 +146,8 @@ class PanelService:
         self.display_tests = {}
         self.display_diagnostics = {}
         self.last_publish = {}
+        self.last_frame_publish = {}
+        self.last_panel_frame_publish = {}
         self.last_seen = {}
         self.pending_devices = {}
         self.limits = {}
@@ -351,6 +354,8 @@ class PanelService:
     def _device_settings(self, panel):
         # Record bindings and permissions remain host-owned; the display only needs rendering settings.
         settings = self._settings(panel)
+        if panel.get("permissions", {}).get("view") is False:
+            return {"profileName": "", "theme": settings["theme"], "display": settings["display"], "layout": {"colors": {key: value for key, value in settings["layout"].get("colors", {}).items() if key in ("accent", "text", "background", "panel", "muted", "border")}}, "configRevision": settings["configRevision"], "viewEnabled": False}
         return {"profileName": settings["profileName"], "theme": settings["theme"], "display": settings["display"],
                 "layout": {key: value for key, value in settings["layout"].items() if key in ("colors", "labels")},
                 "configRevision": settings["configRevision"]}
@@ -375,28 +380,44 @@ class PanelService:
         key = (*owner, panel["id"])
         specific = self.panel_frames.get(key, {})
         if profile in specific:
-            return copy.deepcopy(specific[profile]), now_ms() - self.last_panel_publish.get(key, 0) < 15000
+            return copy.deepcopy(specific[profile]), now_ms() - self.last_panel_frame_publish.get((*key, profile), self.last_panel_publish.get(key, 0)) < 15000
         binding = self._binding_for(panel, profile)
         if binding.get("sourceId") or binding.get("id"):
             return {"title": profile.title(), "lines": [{"label": "Source", "value": binding.get("label") or "Selected record"}, {"label": "State", "value": "Waiting for current data"}], "buttons": [], "updatedAt": 0}, False
         frame = self.frames.get(owner, {}).get(profile)
         if not frame:
             return {"title": profile.title(), "lines": [{"label": "Application", "value": "Waiting for " + panel["ownerApp"].upper()}], "buttons": [], "updatedAt": 0}, False
-        return copy.deepcopy(frame), now_ms() - self.last_publish.get(owner, 0) < 15000
+        return copy.deepcopy(frame), now_ms() - self.last_frame_publish.get((*owner, profile), self.last_publish.get(owner, 0)) < 15000
+
+    @staticmethod
+    def _alert_identity(alert):
+        record = alert.get("record") or {}
+        if record.get("revision"):
+            event = ["revision", record.get("kind"), record.get("id"), record["revision"]]
+        elif record.get("id"):
+            # updatedAt is the source observation time, not the publishing clock.
+            # Age/elapsed rows change while the same SOS or trigger remains active.
+            event = ["observation", record.get("kind"), record["id"], alert.get("updatedAt", 0)]
+        else:
+            stable = [line for line in alert.get("lines", []) if not re.search(r"age|elapsed|since|uptime|clock|received|reported|observed|updated|time", str(line.get("label", "")), re.IGNORECASE)]
+            event = ["content", alert.get("title"), alert.get("updatedAt", 0), stable]
+        return digest(json.dumps([event, alert.get("priority")], sort_keys=True))
 
     def _frame(self, panel):
         profile = panel["profile"]
+        if panel.get("permissions", {}).get("view") is False:
+            self.takeovers.pop(panel["id"], None)
+            return {"title": "Display paused", "lines": [{"label": "Viewing", "value": "Disabled in the application"}], "buttons": [], "updatedAt": 0, "profile": profile, "baseProfile": profile}, False
         frame, fresh = self._source_frame(panel, profile)
         takeover = panel.get("alertTakeover", {})
         state = self.takeovers.setdefault(panel["id"], {})
-        if takeover.get("enabled") and profile != "alerts":
+        if takeover.get("enabled"):
             owner = (panel["ownerApp"], panel["clientId"])
             alert = copy.deepcopy(self.frames.get(owner, {}).get("alerts", {}))
-            alert_fresh = bool(alert) and now_ms() - self.last_publish.get(owner, 0) < 15000
+            alert_fresh = bool(alert) and now_ms() - self.last_frame_publish.get((*owner, "alerts"), self.last_publish.get(owner, 0)) < 15000
             levels = {"normal": 0, "warning": 1, "critical": 2}
             if alert_fresh and levels.get(alert.get("priority"), 0) >= levels.get(takeover.get("minPriority", "critical"), 2):
-                record = alert.get("record") or {}
-                key = (record.get("kind", "") + ":" + record.get("id", "")) if record.get("id") else digest(json.dumps([alert.get("title"), alert.get("lines")], sort_keys=True))
+                key = self._alert_identity(alert)
                 if key != state.get("seen"):
                     state.update(seen=key, until=now_ms() + takeover.get("holdSeconds", 20) * 1000)
                 if state.get("until", 0) > now_ms():
@@ -426,6 +447,11 @@ class PanelService:
                             button[key] = selected[key]
                     chosen.append(button)
             frame["buttons"] = chosen[:4]
+        if "mapInput" in frame:
+            frame["mapSnippet"] = self._project_map(frame["mapInput"], fresh)
+            if frame["mapSnippet"]["status"] != "current":
+                frame.pop("bearing", None)
+                frame["buttons"] = [button for button in frame.get("buttons", []) if not any(button["id"] == action or button["id"].startswith(action + ":") or button.get("baseId") == action for action in ("navigation.arrive", "navigation.arrived", "navigation.start"))]
         return frame, fresh
 
     def _remember_frame(self, panel, frame):
@@ -555,6 +581,31 @@ class PanelService:
             self.pending_devices.pop(panel["id"], None)
             self._save()
             return {"ok": True}
+
+        if path == "/panels/display-confirm":
+            panel = self._owned(session, payload.get("panelId"))
+            job, check = self.job, self.job.get("displayCheck", {})
+            if (job.get("id") != payload.get("jobId") or job.get("panelId") != panel["id"] or job.get("port") != payload.get("port")
+                    or job.get("app") != session["app"] or job.get("clientId") != session["clientId"]
+                    or job.get("expiresAt", 0) <= now_ms() or not check.get("required")
+                    or job.get("state") not in ("display-check", "activating")):
+                raise PanelError("This display check changed. Refresh its active USB setup.", 409, "wrong_setup")
+            order, inversion, confirm = payload.get("colorOrder"), payload.get("invert"), payload.get("confirm")
+            if order not in ("rgb", "bgr") or not isinstance(inversion, bool) or not isinstance(confirm, bool) or not check.get("calibrated"):
+                raise PanelError("Calibrate touch on this display, then choose and confirm its matching colors.")
+            self._configure(panel, {"display": {"colorOrder": order, "invert": inversion}})
+            panel["display"]["verified"] = confirm
+            check.update(mode={"colorOrder": order, "invert": inversion}, awaitingProof=confirm)
+            if confirm:
+                check["confirmedAt"] = now_ms()
+                job.update(state="activating", step="display-saving", message="Saving the confirmed colors. Waiting for fresh display proof...", progress=98)
+            else:
+                check.pop("confirmedAt", None)
+                job.update(state="display-check", step="colors", message="Compare red, green, blue, black, white and teal on the display, then confirm.", progress=96)
+                self.display_tests[panel["id"]] = {"id": secrets.token_hex(8), "until": now_ms()+15000, "holdSeconds": 15}
+            self._save()
+            return {"ok": True, "job": self._public_job(session)}
+
         if path == "/panels/display-test":
             panel = self._owned(session, payload.get("panelId"))
             self.display_tests[panel["id"]] = {"id": secrets.token_hex(8), "until": now_ms() + 15000, "holdSeconds": 15}
@@ -574,11 +625,21 @@ class PanelService:
                 if not isinstance(specific, dict) or set(specific) - set(PROFILES):
                     raise PanelError("Invalid per-panel layouts.")
                 cleaned[panel_id] = {profile: self._clean_frame(frame) for profile, frame in specific.items()}
-            key = (session["app"], session["clientId"])
-            self.frames[key], self.last_publish[key] = clean, now_ms()
+            merge = payload.get("merge", False)
+            if not isinstance(merge, bool):
+                raise PanelError("Choose a valid publishing mode.")
+            key, published = (session["app"], session["clientId"]), now_ms()
+            if not merge or "frames" in payload:
+                self.frames[key] = {**self.frames.get(key, {}), **clean} if merge else clean
+                self.last_publish[key] = published
+                for role in clean:
+                    self.last_frame_publish[(*key, role)] = published
             for panel_id, value in cleaned.items():
                 specific_key = (*key, panel_id)
-                self.panel_frames[specific_key], self.last_panel_publish[specific_key] = value, now_ms()
+                self.panel_frames[specific_key] = {**self.panel_frames.get(specific_key, {}), **value} if merge else value
+                self.last_panel_publish[specific_key] = published
+                for role in value:
+                    self.last_panel_frame_publish[(*specific_key, role)] = published
             return {"ok": True}
         if path == "/panels/result":
             command = self.state["commands"].get(payload.get("id"))
@@ -681,7 +742,10 @@ class PanelService:
             permissions = payload["permissions"]
             if not isinstance(permissions, dict):
                 raise PanelError("Invalid panel permissions.")
-            replacement["permissions"] = {"view": True, "control": permissions.get("control") is True}
+            if set(permissions) - {"view", "control"} or any(not isinstance(value, bool) for value in permissions.values()):
+                raise PanelError("Choose valid display permissions.")
+            previous = panel.get("permissions", {})
+            replacement["permissions"] = {key: permissions.get(key, previous.get(key, True)) for key in ("view", "control")}
         if "binding" in payload:
             replacement["binding"] = PanelService._clean_binding(payload["binding"])
         if "profileName" in payload:
@@ -766,7 +830,7 @@ class PanelService:
         # Public routing metadata from the authenticated app, never device input or key material.
         if not isinstance(value, dict):
             raise PanelError("Invalid action context.")
-        allowed = {"senderUnitId", "adapter", "teamId", "route", "mode", "kid", "recipientId", "replies"}
+        allowed = {"senderUnitId", "adapter", "teamId", "route", "mode", "kid", "recipientId", "replies", "signing", "sessionId", "opId", "keyRevision", "sourcePacketId"}
         if set(value) - allowed:
             raise PanelError("Action context supports public routing metadata only.")
         for key in ("senderUnitId", "kid"):
@@ -780,6 +844,15 @@ class PanelService:
             raise PanelError("Invalid public team identity.")
         if "recipientId" in value and (isinstance(value["recipientId"], bool) or not isinstance(value["recipientId"], (str, int))):
             raise PanelError("Invalid public recipient.")
+        if "signing" in value and not isinstance(value["signing"], bool):
+            raise PanelError("Invalid signing selection.")
+        for key in ("sessionId", "opId"):
+            if key in value and (not isinstance(value[key], str) or len(value[key]) > 256):
+                raise PanelError("Invalid public session identity.")
+        if "keyRevision" in value and (not isinstance(value["keyRevision"], str) or not re.fullmatch(r"[a-fA-F0-9]{64}", value["keyRevision"])):
+            raise PanelError("Invalid public key revision.")
+        if "sourcePacketId" in value and (not isinstance(value["sourcePacketId"], str) or len(value["sourcePacketId"]) > 120 or "\x00" in value["sourcePacketId"]):
+            raise PanelError("Invalid public source packet identity.")
         route = value.get("route")
         if route is not None and (not isinstance(route, dict) or set(route) - {"id", "adapter", "tier", "bearer", "label", "enabled", "channel", "destination"}):
             raise PanelError("Invalid public action route.")
@@ -813,6 +886,115 @@ class PanelService:
             raise PanelError("Action context exceeds8 KB.")
         return copy.deepcopy(value)
 
+
+    @staticmethod
+    def _clean_map_input(value, record):
+        if not isinstance(value, dict) or set(value) - {"source", "record", "target", "position", "features", "elapsedSeconds"} or value.get("source") != "operational-vectors":
+            raise PanelError("Choose genuine offline operational map context.")
+        bound = PanelService._clean_record(value.get("record"))
+        if not record or not record.get("revision") or bound != record:
+            raise PanelError("The map must match the displayed source and revision.")
+        def coordinate(item):
+            if not isinstance(item, (list, tuple)) or len(item) != 2 or any(isinstance(n, bool) or not isinstance(n, (int, float)) or not math.isfinite(n) for n in item) or abs(item[0]) > 180 or abs(item[1]) > 90:
+                raise PanelError("Invalid operational map coordinate.")
+            return [float(item[0]), float(item[1])]
+        target = value.get("target")
+        if not isinstance(target, dict) or set(target) - {"lat", "lon", "label"}:
+            raise PanelError("Choose the bound map destination.")
+        target_point = coordinate([target.get("lon"), target.get("lat")])
+        position = value.get("position")
+        if position is not None:
+            if not isinstance(position, dict) or set(position) - {"lat", "lon", "at"}:
+                raise PanelError("Invalid map position.")
+            point = coordinate([position.get("lon"), position.get("lat")])
+            at = position.get("at")
+            if isinstance(at, bool) or not isinstance(at, (int, float)) or not math.isfinite(at) or at <= 0 or at > now_ms() + 5000:
+                raise PanelError("Map position needs its actual observation time.")
+            position = {"lon": point[0], "lat": point[1], "at": int(at)}
+        features = value.get("features", [])
+        if not isinstance(features, list) or len(features) > 8:
+            raise PanelError("A map supports eight nearby operational features.")
+        cleaned, count = [], 0
+        for feature in features:
+            if not isinstance(feature, dict) or set(feature) - {"id", "label", "kind", "points"} or feature.get("kind") not in ("point", "route", "track", "area"):
+                raise PanelError("Invalid operational feature.")
+            points = feature.get("points")
+            if not isinstance(points, list) or not points or len(points) > 32 or feature["kind"] != "point" and len(points) < 2:
+                raise PanelError("Invalid operational feature points.")
+            count += len(points)
+            if count > 96:
+                raise PanelError("A map supports ninety-six observed geometry points.")
+            cleaned.append({"id": PanelService._identifier(feature.get("id", ""), 512), "label": text(feature.get("label"), 32), "kind": feature["kind"], "points": [coordinate(point) for point in points]})
+        result = {"source": "operational-vectors", "record": bound, "target": {"lon": target_point[0], "lat": target_point[1], "label": text(target.get("label"), 32)}, "position": position, "features": cleaned}
+        if "elapsedSeconds" in value:
+            elapsed = value["elapsedSeconds"]
+            if isinstance(elapsed, bool) or not isinstance(elapsed, (int, float)) or not math.isfinite(elapsed) or not 0 <= elapsed <= 1000000000:
+                raise PanelError("Invalid checkpoint elapsed time.")
+            result["elapsedSeconds"] = int(elapsed)
+        if len(json.dumps(result, separators=(",", ":")).encode()) > 12000:
+            raise PanelError("The operational map context is too large.")
+        return result
+
+    @staticmethod
+    def _project_map(value, source_online=True, now=None):
+        """Project real geospatial context into a small north-up device canvas."""
+        now = now_ms() if now is None else now
+        origin = [value["target"]["lon"], value["target"]["lat"]]
+        def metres(point):
+            lon = (point[0] - origin[0] + 540) % 360 - 180
+            return [lon * 111195 * max(.01, math.cos(origin[1] * math.pi / 180)), (point[1] - origin[1]) * 111195]
+        position = value.get("position")
+        endpoint = metres([position["lon"], position["lat"]]) if position else None
+        radius = max(1000, math.hypot(*endpoint) * 2 if endpoint else 1000)
+        fit = [[0, 0]] + ([endpoint] if endpoint else []) + [metres(point) for feature in value["features"] for point in feature["points"] if math.hypot(*metres(point)) <= radius]
+        xmin, xmax = min(p[0] for p in fit), max(p[0] for p in fit)
+        ymin, ymax = min(p[1] for p in fit), max(p[1] for p in fit)
+        scale = max((xmax-xmin)/280, (ymax-ymin)/50, 1)
+        def pixel(point):
+            x, y = metres(point)
+            return [152 + (x-(xmin+xmax)/2)/scale, 40-(y-(ymin+ymax)/2)/scale]
+        def rounded(point):
+            return [int(math.floor(n+.5)) for n in point]
+        def clip(a, b):
+            x0, y0, x1, y1 = *a, *b
+            def code(x, y):
+                return (1 if x < 3 else 2 if x > 300 else 0) | (4 if y < 12 else 8 if y > 67 else 0)
+            for _ in range(10):
+                first, last = code(x0, y0), code(x1, y1)
+                if not (first | last): return rounded([x0, y0, x1, y1])
+                if first & last: return None
+                active = first or last
+                if active & 8: y, x = 67, x0+(x1-x0)*(67-y0)/(y1-y0)
+                elif active & 4: y, x = 12, x0+(x1-x0)*(12-y0)/(y1-y0)
+                elif active & 2: x, y = 300, y0+(y1-y0)*(300-x0)/(x1-x0)
+                else: x, y = 3, y0+(y1-y0)*(3-x0)/(x1-x0)
+                if active == first: x0, y0 = x, y
+                else: x1, y1 = x, y
+            return None
+        segments, markers = [], []
+        for feature in value["features"]:
+            points = [pixel(point) for point in feature["points"]]
+            if feature["kind"] == "point":
+                point = points[0]
+                if 3 <= point[0] <= 300 and 12 <= point[1] <= 67:
+                    markers.append({"x": rounded(point)[0], "y": rounded(point)[1], "label": feature["label"]})
+            else:
+                for a, b in zip(points, points[1:]):
+                    line = clip(a, b)
+                    if line: segments.append({"kind": feature["kind"], "points": line})
+        amount = scale*48
+        magnitude = 10 ** math.floor(math.log10(amount))
+        unit = amount/magnitude
+        length = (5 if unit >= 5 else 2 if unit >= 2 else 1)*magnitude
+        gps_at = position["at"] if position else 0
+        status = "waiting" if not gps_at else "current" if source_online and 0 <= now-gps_at <= 60000 else "stale"
+        result = {"version": 1, "source": "operational-vectors", "label": "OFFLINE OPERATIONAL VECTORS", "width": 304, "height": 80, "northUp": True, "status": status, "gpsAt": gps_at, "record": copy.deepcopy(value["record"]), "target": rounded(pixel(origin)), "scale": {"pixels": int(math.floor(length/scale+.5)), "label": f"{length/1000:g} km" if length >= 1000 else f"{length:g} m"}, "segments": segments[:88], "markers": markers[:8]}
+        if position: result["position"] = rounded(pixel([position["lon"], position["lat"]]))
+        if "elapsedSeconds" in value: result["elapsedSeconds"] = value["elapsedSeconds"]
+        result["visualRevision"] = digest(json.dumps([result["target"], result.get("position"), status, result["scale"], result["segments"], result["markers"]], sort_keys=True))[:24]
+        return result
+
+
     @staticmethod
     def _clean_frame(frame):
         if not isinstance(frame, dict):
@@ -836,6 +1018,8 @@ class PanelService:
             result["context"] = PanelService._clean_context(frame["context"])
         if "record" in frame:
             result["record"] = PanelService._clean_record(frame["record"])
+        if "mapInput" in frame:
+            result["mapInput"] = PanelService._clean_map_input(frame["mapInput"], result.get("record"))
         if "layout" in frame:
             if frame["layout"] not in ("standard", "metric", "navigation"):
                 raise PanelError("Invalid frame layout.")
@@ -890,14 +1074,33 @@ class PanelService:
             if self.pending_devices.get(panel["id"]) is panel:
                 panel["_usbProofAt"] = now_ms()
             if panel["paired"] and handler.headers.get("X-XPanel-Settings-Saved") == "1":
-                if self.job.get("panelId") == panel["id"] and self.job.get("state") == "activating":
+                if self.job.get("panelId") == panel["id"] and self.job.get("state") in ("activating", "display-check"):
                     reused = self.job.get("reuseSettings") is True
                     message = ("Display firmware is current. Saved settings verified over LAN." if self.job.get("current") else "Display updated. Saved settings verified over LAN.") if reused else "Panel connected. Its saved pairing reconnects automatically."
-                    self.job.update(state="complete", step="ready" if reused else "paired", message=message, progress=100)
+
+                    check = self.job.get("displayCheck", {})
+                    if check.get("required") and not check.get("awaitingProof"):
+                        calibrated = handler.headers.get("X-XPanel-Calibrated") == "1"
+                        check["calibrated"] = calibrated
+                        self.job.update(state="display-check", step="colors" if calibrated else "calibrate",
+                                        message="Compare the display colors and confirm them in Panels." if calibrated else "Tap the display and follow its touch calibration targets, then compare its colors.", progress=96)
+                        if calibrated and not check.get("testShown"):
+                            check["testShown"] = True
+                            self.display_tests[panel["id"]] = {"id": secrets.token_hex(8), "until": now_ms()+15000, "holdSeconds": 15}
+                    elif not check.get("required") or (handler.headers.get("X-XPanel-Display-Verified") == "1"
+                            and handler.headers.get("X-XPanel-Color") == check.get("mode", {}).get("colorOrder")
+                            and handler.headers.get("X-XPanel-Invert") == ("1" if check.get("mode", {}).get("invert") else "0")
+                            and now_ms() > check.get("confirmedAt", now_ms())):
+                        self.job.update(state="complete", step="ready" if reused or check.get("required") else "paired", message=message, progress=100)
+                        if check: check["awaitingProof"] = False
+            if self.job.get("panelId") == panel["id"] and self.job.get("state") == "display-check":
+                self.job.get("displayCheck", {})["calibrated"] = handler.headers.get("X-XPanel-Calibrated") == "1"
             controller, order, inversion = handler.headers.get("X-XPanel-LCD"), handler.headers.get("X-XPanel-Color"), handler.headers.get("X-XPanel-Invert")
             if controller in ("ili9341", "st7789", "unknown") and order in ("rgb", "bgr") and inversion in ("0", "1"):
                 self.display_diagnostics[panel["id"]] = {"controller": controller, "colorOrder": order, "invert": inversion == "1"}
             frame, fresh = self._frame(panel)
+            if self.job.get("panelId") == panel["id"] and self.job.get("displayCheck", {}).get("required") and self.job.get("state") in ("display-check", "activating"):
+                frame, fresh = {"title": "CHECK DISPLAY COLORS", "lines": [{"label": "Panels setup", "value": "Calibrate touch, compare colors and confirm in the app"}], "buttons": [], "updatedAt": 0, "profile": panel["profile"]}, False
             if not panel["paired"]:
                 frame = {"title": "Connecting securely", "lines": [{"label": "USB pairing", "value": "Waiting for trusted host"}], "buttons": [], "updatedAt": 0, "profile": panel["profile"]}
             elif not panel["permissions"].get("control") or not fresh:
@@ -906,8 +1109,9 @@ class PanelService:
                 frame = self._remember_frame(panel, frame)
             # The CYD identifies the immutable snapshot by frameId; routing stays on the host.
             frame.pop("context", None)
+            frame.pop("mapInput", None)
             commands = [c for c in self.state["commands"].values() if c["panelId"] == panel["id"] and c.get("action") not in ("panel.profile", "panel.dismiss-alert")]
-            last = max(commands, key=lambda c: c["createdAt"]) if commands else None
+            last = max(commands, key=lambda c: c["createdAt"]) if commands and panel["permissions"].get("view", True) else None
             action_result = None
             reported = frame.get("actionResult")
             if fresh and last and reported and (reported.get("commandId") == last["id"] or (last.get("outboxId") and reported.get("outboxId") == last["outboxId"])):
@@ -925,6 +1129,10 @@ class PanelService:
             raise PanelError("Unknown device endpoint.", 404)
         if not panel["paired"]:
             raise PanelError("Confirm the pairing code in the application.", 403, "unpaired")
+        if panel["permissions"].get("view") is False:
+            raise PanelError("Viewing is disabled for this display.", 403, "view_disabled")
+        if self.job.get("panelId") == panel["id"] and self.job.get("displayCheck", {}).get("required") and self.job.get("state") in ("display-check", "activating"):
+            raise PanelError("Finish the display color check in Panels first.", 403, "display_check")
         command_id = str(payload.get("id") or "")
         if not re.fullmatch(r"[A-Za-z0-9_.:-]{8,120}", command_id):
             raise PanelError("Invalid action identity.")
@@ -987,7 +1195,7 @@ class PanelService:
     def _setup(self, session, payload):
         if self.error or not self.started:
             raise PanelError(self.error or "Panel connection is starting. Retry in a moment.", 503)
-        if self.job.get("state") in ("running", "pairing", "activating") and self.job.get("expiresAt", now_ms() + 1) > now_ms():
+        if self.job.get("state") in ("running", "pairing", "activating", "display-check") and self.job.get("expiresAt", now_ms() + 1) > now_ms():
             raise PanelError("Finish the current panel setup first.", 409, "busy")
         port = payload.get("port")
         if port not in [p["port"] for p in self.usb_ports()]:
@@ -1008,7 +1216,7 @@ class PanelService:
             if "panelId" in payload and (not isinstance(payload["panelId"], str) or not re.fullmatch(r"[\w.-]{6,80}", payload["panelId"])):
                 raise PanelError("Choose a valid saved panel.")
             self.job = {"id": secrets.token_hex(8), "state": "running", "step": "connecting", "message": "Checking the saved USB-connected display...", "progress": 5,
-                        "app": session["app"], "clientId": session["clientId"], "reuseSettings": True, "expiresAt": now_ms() + 600000}
+                        "app": session["app"], "clientId": session["clientId"], "reuseSettings": True, "expiresAt": now_ms() + 600000, "port": port}
             threading.Thread(target=self._update_worker, args=(session.copy(), dict(payload)), name="xpanel-update", daemon=True).start()
             return {"ok": True, "job": self._public_job(session)}
         ssid, password = payload.get("ssid"), payload.get("password", "")
@@ -1016,7 +1224,7 @@ class PanelService:
             raise PanelError("Enter the display's Wi-Fi network and password.")
         self._configure({"profile": "radio", "name": "CYD Panel", "permissions": {"view": True, "control": True}}, payload)
         self.job = {"id": secrets.token_hex(8), "state": "running", "step": "connecting", "message": "Checking the connected display...", "progress": 5,
-                    "app": session["app"], "clientId": session["clientId"], "expiresAt": now_ms() + 600000}
+                    "app": session["app"], "clientId": session["clientId"], "expiresAt": now_ms() + 600000, "port": port}
         threading.Thread(target=self._setup_worker, args=(session.copy(), dict(payload), dict(board)), name="xpanel-setup", daemon=True).start()
         return {"ok": True, "job": self._public_job(session)}
 
@@ -1046,6 +1254,60 @@ class PanelService:
                     pass
         raise ValueError("The display did not answer. Check its USB connection, then retry.")
 
+    def _usb_diagnostic(self, args, transcript, result, return_code=None):
+        # Private bounded operational output only, never provisioning arguments or API state.
+        operation = next((value for value in ("read_flash", "write_flash") if value in args), "usb")
+        baud = args[args.index("--baud") + 1] if "--baud" in args and args.index("--baud") + 1 < len(args) else "default"
+        lines = []
+        for line in str(transcript).splitlines()[-64:]:
+            if re.search(r"ssid|password|token|pair.?code|bearer|secret|caPem|BEGIN .*KEY|[{}]", line, re.I):
+                line = "[private content omitted]"
+            line = re.sub(r"[A-Za-z]:[\\/][^\r\n]*", "<local path>", line)
+            line = re.sub(r"(?<![\w:])/(?:[^\s/]+/)*[^\s]*", "<local path>", line)
+            lines.append(line[:256])
+        entry = {"at": now_ms(), "operation": operation, "baud": text(baud, 12), "result": result,
+                 "transcript": "\n".join(lines)[-4000:]}
+        if isinstance(return_code, int):
+            entry["returnCode"] = return_code
+        try:
+            with self.lock:
+                path = self.data_dir / "usb-diagnostics.json"
+                previous = json.loads(path.read_text(encoding="utf-8")) if path.is_file() and path.stat().st_size <= 40000 else {}
+                entries = previous.get("operations", []) if isinstance(previous, dict) else []
+                entries = entries[-7:] if isinstance(entries, list) else []
+                # Keep only records written by this format, bounded even after local file edits.
+                entries = [row for row in entries if isinstance(row, dict) and isinstance(row.get("transcript"), str) and len(json.dumps(row)) <= 5000]
+                temporary = self.data_dir / "usb-diagnostics.tmp"
+                temporary.write_text(json.dumps({"format": "xpanel-usb-diagnostics/1", "operations": entries + [entry]}, ensure_ascii=True), encoding="utf-8")
+                os.replace(temporary, path)
+        except (OSError, ValueError, TypeError):
+            pass  # Diagnostic storage must not change USB safety or expose paths in public errors.
+
+    def _backup_flash(self, port, backup):
+        # A new unique image is owned by this attempt. Never overwrite an accepted backup.
+        if backup.exists():
+            raise ValueError("An existing backup was preserved. Retry the display setup.")
+        for attempt, baud in enumerate(("230400", "115200")):
+            args = ["--chip", "esp32", "--port", port, "--baud", baud, "read_flash", "0", "0x400000", str(backup)]
+            try:
+                self._esptool(args)
+                if backup.is_file() and not backup.is_symlink() and backup.stat().st_size == 4 * 1024 * 1024:
+                    return
+                self._usb_diagnostic(args, "Installer completed without a complete 4 MiB backup image.", "incomplete")
+            except (ValueError, OSError, subprocess.SubprocessError):
+                pass
+            # Only this call's newly created, unverified output can be discarded.
+            try:
+                if backup.exists():
+                    if not backup.is_file() or backup.is_symlink():
+                        raise ValueError("The backup output could not be verified. Installation stopped before writing firmware.")
+                    backup.unlink()
+            except OSError:
+                raise ValueError("The incomplete backup could not be cleared safely. Installation stopped before writing firmware.") from None
+            if attempt == 0:
+                self._progress("backup", "USB backup interrupted. Retrying safely at 115200 baud; device firmware is unchanged.", 5)
+        raise ValueError("The full firmware backup failed at both USB speeds. Installation stopped before writing firmware. Try a shorter data cable or another USB port, then retry.")
+
     def _esptool(self, args):
         if getattr(sys, "frozen", False):
             tool = Path(getattr(sys, "_MEIPASS", Path(sys.executable).parent)) / "xpanel-tools" / "esptool.exe"
@@ -1055,8 +1317,12 @@ class PanelService:
         else:
             tool = self._source_esptool()
             command = [sys.executable, "-u", "-B", str(tool)] + args
-        process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                   creationflags=0x08000000 if sys.platform == "win32" else 0)
+        try:
+            process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                       creationflags=0x08000000 if sys.platform == "win32" else 0)
+        except OSError as exc:
+            self._usb_diagnostic(args, str(exc), "launch-failed")
+            raise
         chunks = queue.Queue()
         def read_output():
             while True:
@@ -1074,7 +1340,9 @@ class PanelService:
                 if matches:
                     percent = min(100, int(matches[-1]))
                     if "read_flash" in args:
-                        self._progress("backup", f"Saving original firmware: {percent}% (USB backup, device unchanged)", 5 + percent * 0.30)
+                        retry = "--baud" in args and args[args.index("--baud") + 1] == "115200"
+                        label = "Retrying original firmware backup at 115200 baud" if retry else "Saving original firmware"
+                        self._progress("backup", f"{label}: {percent}% (USB backup, device unchanged)", 5 + percent * 0.30)
                     elif "write_flash" in args:
                         self._progress("firmware", f"Installing and verifying firmware: {percent}%", 40 + percent * 0.30)
             except queue.Empty:
@@ -1084,9 +1352,11 @@ class PanelService:
                 process.wait(timeout=5)
                 reader.join(timeout=1)
                 process.stdout.close()
+                self._usb_diagnostic(args, transcript, "timed-out", process.returncode)
                 raise ValueError("USB operation timed out. Keep the display connected and retry setup.")
         reader.join(timeout=1)
         process.stdout.close()
+        self._usb_diagnostic(args, transcript, "failed" if process.returncode else "completed", process.returncode)
         if process.returncode:
             raise ValueError("Firmware installation could not finish. Check USB, then retry from Panels.")
 
@@ -1167,7 +1437,7 @@ class PanelService:
                 backup_dir.mkdir(exist_ok=True)
                 backup = backup_dir / ("cyd-update-" + time.strftime("%Y%m%d-%H%M%S") + "-" + secrets.token_hex(3) + ".bin")
                 self._progress("backup", "Saving the display before its firmware update...", 15)
-                self._esptool(["--chip", "esp32", "--port", port, "--baud", "230400", "read_flash", "0", "0x400000", str(backup)])
+                self._backup_flash(port, backup)
                 if not backup.is_file() or backup.stat().st_size != 4 * 1024 * 1024:
                     raise ValueError("The firmware backup is incomplete. The update has stopped.")
                 with self.lock:
@@ -1198,7 +1468,7 @@ class PanelService:
                 with self.lock:
                     if self.job.get("id") != job_id:
                         return
-                    if self.job.get("state") == "complete":
+                    if self.job.get("state") in ("complete", "display-check"):
                         return
                 time.sleep(0.2)
             raise ValueError("Firmware is ready. Keep the display powered and restore its local network connection, then retry Update connected display.")
@@ -1236,7 +1506,7 @@ class PanelService:
                 backup_dir.mkdir(exist_ok=True)
                 backup = backup_dir / ("cyd-" + time.strftime("%Y%m%d-%H%M%S") + "-" + secrets.token_hex(3) + ".bin")
                 self._progress("backup", "Saving the display's current firmware before installation...", 15)
-                self._esptool(["--chip", "esp32", "--port", port, "--baud", "230400", "read_flash", "0", "0x400000", str(backup)])
+                self._backup_flash(port, backup)
                 if not backup.is_file() or backup.stat().st_size != 4 * 1024 * 1024:
                     raise ValueError("The original firmware backup is incomplete. Installation has stopped.")
                 self._progress("firmware", "Installing the included XPanel firmware...", 40)
@@ -1273,6 +1543,9 @@ class PanelService:
                 self._configure(candidate, payload)
                 if "display" not in payload and info.get("displayVerified") and info.get("displayColorOrder") in ("rgb", "bgr") and isinstance(info.get("displayInvert"), bool):
                     candidate["display"] = {"colorOrder": info["displayColorOrder"], "invert": info["displayInvert"]}
+                needs_colors = info.get("detectedController", "unknown") == "unknown" and info.get("displayVerified") is not True
+                if needs_colors:
+                    self.job["displayCheck"] = {"required": True, "calibrated": info.get("calibrated") is True, "mode": {"colorOrder": info.get("displayColorOrder") if info.get("displayColorOrder") in ("rgb", "bgr") else "bgr", "invert": info.get("displayInvert") is True}, "awaitingProof": False}
                 candidate.update(ownerApp=session["app"], clientId=session["clientId"], paired=False, tokenHash=digest(secret))
                 self.pending_devices[panel_id] = candidate
                 pending_id = panel_id
@@ -1327,20 +1600,63 @@ class PanelService:
         hostname = (parsed.hostname or "").lower()
         return parsed.scheme in ("http", "https") and (hostname in ("localhost", "127.0.0.1", "::1", "mkme.org", "www.mkme.org"))
 
+    @staticmethod
+    def _read_raw_body(handler):
+        # Drain only unambiguously framed, bounded bytes; do not decode or authorize.
+        lengths = handler.headers.get_all("Content-Length", [])
+        if handler.headers.get("Transfer-Encoding") is not None or len(lengths) > 1:
+            handler.close_connection = True
+            raise PanelError("Use a single Content-Length panel request.")
+        length = lengths[0].strip() if lengths else "0"
+        if not re.fullmatch(r"[0-9]+", length):
+            handler.close_connection = True
+            raise PanelError("Invalid panel request length.")
+        size = int(length)
+        if size > MAX_BODY:
+            handler.close_connection = True
+            raise PanelError("Panel request is too large.", 413)
+        if not size:
+            return b""
+        previous_timeout = handler.connection.gettimeout()
+        deadline, body = time.monotonic() + BODY_READ_TIMEOUT, bytearray()
+        try:
+            while len(body) < size:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise TimeoutError()
+                handler.connection.settimeout(remaining)
+                chunk = handler.rfile.read1(min(4096, size - len(body)))
+                if not chunk:
+                    handler.close_connection = True
+                    raise PanelError("Incomplete panel request body.")
+                body.extend(chunk)
+            return bytes(body)
+        except TimeoutError:
+            handler.close_connection = True
+            raise PanelError("Panel request body timed out.", 408, "request_timeout") from None
+        finally:
+            handler.connection.settimeout(previous_timeout)
+
     def _serve(self, handler, device=False):
         origin = handler.headers.get("Origin")
         try:
+            # Finish a bounded body read before returning a policy rejection, so
+            # closing a rejected POST cannot reset a client still sending its body.
+            body_error = None
+            try:
+                body = self._read_raw_body(handler)
+            except PanelError as exc:
+                body, body_error = b"", exc
             if not device and not ipaddress.ip_address(handler.client_address[0]).is_loopback and not isinstance(handler.connection, ssl.SSLSocket):
                 raise PanelError("Open Panels in the installed XTOC or XCOM application on the USB-connected computer.", 403, "local_host_required")
             if not device and not self._origin_allowed(handler):
                 raise PanelError("Open Panels from your installed XTOC or XCOM application.", 403, "untrusted_origin")
+            if body_error:
+                raise body_error
             parsed = urlparse(handler.path)
-            size = int(handler.headers.get("Content-Length", "0"))
-            if size < 0 or size > MAX_BODY:
-                raise PanelError("Panel request is too large.", 413)
             if handler.command == "POST" and handler.headers.get("Content-Type", "").split(";")[0] != "application/json":
                 raise PanelError("Use a JSON panel request.", 415)
-            payload = json.loads(handler.rfile.read(size)) if size else {}
+            payload = json.loads(body) if body else {}
             if not isinstance(payload, dict):
                 raise PanelError("Invalid panel request.")
             with self.lock:

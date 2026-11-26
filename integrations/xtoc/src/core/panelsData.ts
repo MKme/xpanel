@@ -1,3 +1,4 @@
+import { mapFeatures, operationalMapInput, type PanelMapFeature } from './panelsMap'
 import { sha256 } from '@noble/hashes/sha2.js'
 import type { TeamMember, Squad, PacketRecord } from './types'
 import type { PanelAttention, PanelBinding, PanelCommand, PanelConfiguration, PanelFrame, PanelFrames, PanelProfile, PanelRecord, PanelSettings, PanelSendContext } from './panelsModel'
@@ -11,10 +12,10 @@ import { parsePacket } from './packet'
 
 export type PanelSourceChoice = { role: PanelProfile; sourceType: string; sourceId: string; label: string; detail?: string }
 export type DisplayPosition = { lat: number; lon: number; at: number; heading?: number; source: 'browser' | 'external' }
-type Task = { rec: PacketRecord; src: number; dst: number; note: string; dueAt?: number; lat?: number; lon?: number }
-type Message = { rec: PacketRecord; src: number; dst: number; text: string }
+type Task = { rec: PacketRecord; t?: number; src: number; dst: number; note: string; dueAt?: number; lat?: number; lon?: number }
+type Message = { rec: PacketRecord; t?: number; src: number; dst: number; text: string }
 type Waypoint = { id: string; label: string; lat: number; lon: number; at: number; record: unknown }
-export type PanelData = { now: number; members: TeamMember[]; squads: Squad[]; tasks: Task[]; messages: Message[]; waypoints: Waypoint[]; power: PowerAsset[]; inventory?: InventoryState; projection: Projection; actor: string; choices: PanelSourceChoice[]; position?: DisplayPosition; attention?: PanelAttention[]; sensors: import('./sensors/types').SensorNode[]; sendContext?: PanelSendContext; unread?: number }
+export type PanelData = { mapFeatures?: PanelMapFeature[]; now: number; members: TeamMember[]; squads: Squad[]; tasks: Task[]; messages: Message[]; waypoints: Waypoint[]; power: PowerAsset[]; inventory?: InventoryState; projection: Projection; actor: string; choices: PanelSourceChoice[]; position?: DisplayPosition; attention?: PanelAttention[]; sensors: import('./sensors/types').SensorNode[]; sendContext?: PanelSendContext; unread?: number }
 let appPosition: DisplayPosition | undefined, browserPosition: DisplayPosition | undefined
 let browserPower: PowerAsset[] = []
 let powerSnapshot: import('./power/workspace').PowerSnapshot | null = null, powerFetchAt = 0, powerFetching: Promise<void> | undefined
@@ -46,10 +47,10 @@ const hash = (value: string) => Array.from(sha256(new TextEncoder().encode(value
 const record = (kind: string, id: string, value?: unknown): PanelRecord => ({ kind, id, ...(value === undefined ? {} : { revision: mcpRecordRevision(value) }) })
 const finitePosition = (value: unknown): value is DisplayPosition => {
   const p = value as DisplayPosition
-  return !!p && Number.isFinite(p.lat) && Math.abs(p.lat) <= 90 && Number.isFinite(p.lon) && Math.abs(p.lon) <= 180 && Number.isFinite(p.at) && p.at <= Date.now() + 60_000
+  return !!p && Number.isFinite(p.lat) && Math.abs(p.lat) <= 90 && Number.isFinite(p.lon) && Math.abs(p.lon) <= 180 && Number.isFinite(p.at) && p.at > 0 && p.at <= Date.now() + 5000
 }
 export function getDisplayPosition(): DisplayPosition | undefined {
-  return appPosition && Date.now() - appPosition.at < 60_000 ? appPosition : browserPosition
+  return appPosition && (!browserPosition || appPosition.at >= browserPosition.at) ? appPosition : browserPosition
 }
 export function startPanelSourceFeeds(): () => void {
   let watch: number | undefined, active = true
@@ -91,9 +92,17 @@ export async function loadPanelData(settings?: PanelSettings): Promise<PanelData
   const configs = workspace.loadWorkspace().assets
   const automatic = combined.sources.flatMap(source => auto.automaticPowerAssets(source)).filter(asset => !configs.some(saved => saved.id === asset.id || saved.sourceId === asset.sourceId && saved.bindings.some(binding => asset.bindings.some(row => row.entity === binding.entity))))
   const power = [...workspace.projectAssets([...configs, ...automatic], combined), ...browserPower].filter((asset, index, all) => !asset.example && all.findIndex(value => value.id === asset.id) === index)
-  const tasks = (await Promise.all(taskPackets.map(async rec => { try { const task = await decodePanelRecord(rec, 3) as import('./packet').TaskRequest; return { rec, src: task.src, dst: task.dst, note: task.note || rec.summary || 'Task', ...(task.dueMins > 0 ? { dueAt: task.t + task.dueMins * 60000 } : {}), ...(task.lat === undefined || task.lon === undefined ? {} : { lat: task.lat, lon: task.lon }) } } catch { return undefined } }))).filter((value): value is Task => !!value)
-  const messages = (await Promise.all(messagePackets.filter(rec => rec.source !== 'comms').map(async rec => { try { const message = await decodePanelRecord(rec, 13) as import('./packet').MessageReport; return { rec, src: message.src, dst: message.dst, text: [message.subject, message.text].filter(Boolean).join(' · ') } } catch { return undefined } }))).filter((value): value is Message => !!value)
+  const tasks = (await Promise.all(taskPackets.map(async (rec): Promise<Task | undefined> => { try { const task = await decodePanelRecord(rec, 3) as import('./packet').TaskRequest; return { rec, t: sourceTime(task.t), src: task.src, dst: task.dst, note: task.note || rec.summary || 'Task', ...(sourceTime(task.t) > 0 && task.dueMins > 0 ? { dueAt: task.t + task.dueMins * 60000 } : {}), ...(task.lat === undefined || task.lon === undefined ? {} : { lat: task.lat, lon: task.lon }) } } catch { return undefined } }))).filter((value): value is Task => !!value)
+  const messages = (await Promise.all(messagePackets.filter(rec => rec.source !== 'comms').map(async (rec): Promise<Message | undefined> => { try { const message = await decodePanelRecord(rec, 13) as import('./packet').MessageReport; return { rec, t: sourceTime(message.t), src: message.src, dst: message.dst, text: [message.subject, message.text].filter(Boolean).join(' · ') } } catch { return undefined } }))).filter((value): value is Message => !!value)
   const waypoints: Waypoint[] = layers.flatMap(layer => layer.features.filter(feature => feature.geometry.type === 'Point').map(feature => { const coordinates = feature.geometry.coordinates as [number, number]; return { id: JSON.stringify([layer.id, feature.id]), label: feature.name || layer.name, lon: coordinates[0], lat: coordinates[1], at: layer.updatedAt, record: feature } }))
+  const plans = await db.listSarPlans().catch(() => [])
+  const contextGeometry = [
+    ...layers.flatMap(layer => layer.features.flatMap(feature => mapFeatures({ id: layer.id + ':' + feature.id, label: feature.name || layer.name, geometry: feature.geometry }))),
+    ...plans.flatMap(plan => [
+      ...mapFeatures({ id: 'sar:' + plan.id, label: plan.name, geometry: { type: 'LineString', coordinates: plan.plannedPath.map(point => [point.lon, point.lat]) } }, 'route'),
+      ...plan.tracks.flatMap(track => mapFeatures({ id: 'track:' + track.id, label: plan.name + ' track', geometry: { type: 'LineString', coordinates: track.points.map(point => [point.lon, point.lat]) } }, 'track')),
+    ]),
+  ]
   const projection = project(inventory?.events || [])
   const actor = inventory?.events.length ? (await (await import('./inventory/store')).inventoryStore().identity()).actor : ''
   const choices: PanelSourceChoice[] = [
@@ -114,7 +123,7 @@ export async function loadPanelData(settings?: PanelSettings): Promise<PanelData
     try { sendContext = { senderUnitId: settings.senderUnitId, adapter: settings.adapter, teamId, route: composerDeliveryRoute(settings.adapter), mode: key ? 'S' : 'C', ...(key ? { kid } : {}), replies: {} } } catch { /* The normal radio module supplies inline destination recovery. */ }
   }
   const readAt = Number(localStorage.getItem('xtoc.packets.unread.v1.readAt.messages'))
-  return { now: Date.now(), members, squads, tasks, messages, waypoints, power, inventory, projection, actor, choices, position: getDisplayPosition(), sensors, sendContext, unread: readAt > 0 ? messages.filter(message => message.rec.createdAt > readAt).length : 0 }
+  return { mapFeatures: contextGeometry, now: Date.now(), members, squads, tasks, messages, waypoints, power, inventory, projection, actor, choices, position: getDisplayPosition(), sensors, sendContext, unread: readAt > 0 ? messages.filter(message => message.rec.createdAt > readAt).length : 0 }
 }
 
 export function navigationVector(from: Pick<DisplayPosition, 'lat' | 'lon' | 'heading'>, to: { lat: number; lon: number }) {
@@ -124,6 +133,7 @@ export function navigationVector(from: Pick<DisplayPosition, 'lat' | 'lon' | 'he
   const bearing = (Math.atan2(Math.sin(delta) * Math.cos(p2), Math.cos(p1) * Math.sin(p2) - Math.sin(p1) * Math.cos(p2) * Math.cos(delta)) / rad + 360) % 360
   return { distanceM, bearing, arrow: (bearing - (from.heading || 0) + 360) % 360 }
 }
+const sourceTime = (value: number | undefined, now = Date.now()): number => typeof value === 'number' && Number.isFinite(value) && value > 0 && value <= now ? value : 0
 const frame = (title: string, updatedAt: number, lines: PanelFrame['lines'], buttons: PanelFrame['buttons'], source?: PanelRecord): PanelFrame => ({ title, updatedAt, lines: lines.slice(0, 4), buttons, ...(source ? { record: source } : {}) })
 const open = { id: 'panel.open', label: 'Open on PC' }
 const button = (id: string, label: string, confirm = false) => ({ id, label, ...(confirm ? { confirm } : {}) })
@@ -146,19 +156,18 @@ export function projectPanelData(base: PanelFrames, data: PanelData, config?: Pa
   const explicitRecipient = config?.layout?.bindings?.radio?.recipientId
   if (explicitRecipient !== undefined) result.radio.lines[0] = { label: 'Reply recipient', value: explicitRecipient === 0 ? 'Team broadcast' : `${data.members.find(value => value.unitId === explicitRecipient)?.label || 'Unit'} · U${explicitRecipient}` }
   const latest = data.messages.find(message => !radioBinding || radioBinding.sourceType === 'message' && message.rec.key === radioBinding.sourceId || radioBinding.sourceType === 'member' && (String(message.src) === radioBinding.sourceId || String(message.dst) === radioBinding.sourceId))
-  if (latest) { result.radio.lines[2] = { label: `Latest · ${data.unread || 0} unread`, value: clean(latest.text) }; result.radio.updatedAt = latest.rec.createdAt; result.radio.record = record('message', latest.rec.key, latest.rec) }
+  if (latest) { result.radio.lines[2] = { label: `Latest · ${data.unread || 0} unread`, value: clean(latest.text) }; result.radio.updatedAt = sourceTime(latest.t, now); result.radio.record = record('message', latest.rec.key, latest.rec) }
   else { delete result.radio.record; result.radio.lines[2] = { label: 'Latest', value: 'Waiting for a message from this source' }; result.radio.updatedAt = 0 }
   if (latest) result.radio.buttons = [button('radio.received', 'Received'), button('radio.checkpoint', 'At checkpoint'), button('radio.supplies', 'Need supplies', true), open, button('radio.recipient', 'Next recipient'), button('radio:checkin', 'Check in OK')]
   else result.radio.buttons = [button('radio.checkpoint', 'At checkpoint'), button('radio.supplies', 'Need supplies', true), button('radio.recipient', 'Next recipient'), open]
-  if (radioBinding && !result.radio.record) result.radio.record = record(radioBinding.sourceType, radioBinding.sourceId)
-  if (!result.radio.record && data.members.length) result.radio.record = record('member', String(data.members[0].unitId))
-  if (!teamBinding && data.members.length) { result.team.record = record('member', String(data.members[0].unitId)); result.team.buttons = [button('team.next', 'Select person'), open] }
+  if (!result.radio.record) result.radio.record = record('radio-overview', 'overview')
+  if (!teamBinding) { result.team.record = record('team-overview', 'overview'); result.team.buttons = [...(data.members.length ? [button('team.next', 'Select person')] : []), open] }
   const taskBinding = bindingForRole(config, 'dispatch'), task = data.tasks.find(value => value.rec.key === taskBinding?.sourceId) || (!taskBinding ? data.tasks[0] : undefined)
-  if (task) result.dispatch = frame('DISPATCH · TASK', task.rec.createdAt, [
+  if (task) result.dispatch = frame('DISPATCH · TASK', sourceTime(task.t, now), [
     { label: 'Task', value: clean(task.note) }, { label: 'Destination', value: task.lat === undefined || task.lon === undefined ? `Unit ${task.dst}` : `U${task.dst} · ${task.lat.toFixed(4)}, ${task.lon.toFixed(4)}` },
     { label: 'Deadline', value: task.dueAt ? `${new Date(task.dueAt).toLocaleTimeString()} · ${task.dueAt < now ? 'Overdue' : `${Math.ceil((task.dueAt - now) / 60000)}m`}` : 'Not specified', tone: task.dueAt && task.dueAt < now ? 'warning' : 'normal' },
     { label: 'Reports', value: 'Touch to report your task status' },
-  ], [button('dispatch.received', 'Acknowledge', true), button('dispatch.progress', 'In progress', true), button('dispatch.complete', 'Complete', true), open, button('dispatch.next', 'Next task')], record('task', task.rec.key, task.rec))
+  ], [button('dispatch.received', 'Report received', true), button('dispatch.progress', 'Report progress', true), button('dispatch.complete', 'Report complete', true), open, button('dispatch.next', 'Next task')], record('task', task.rec.key, task.rec))
   const alertBinding = bindingForRole(config, 'alerts'), selectedAttention = alertBinding ? data.attention?.find(value => value.record?.kind === alertBinding.sourceType && value.record.id === alertBinding.sourceId) : data.attention?.slice().sort((a, b) => (b.priority || 0) - (a.priority || 0) || b.receivedAt - a.receivedAt)[0]
   const sensor = alertBinding?.sourceType === 'sensor' ? data.sensors.find(value => value.nodeId === alertBinding.sourceId) : undefined
   if (sensor) result.alerts = frame(`SENSOR · ${clean(sensor.label, 25)}`, sensor.latest?.observedAt || sensor.latestReceiptAt || 0, [{ label: 'State / source', value: `${sensor.health} · ${sensor.family}`, tone: sensor.unreviewedAlarms ? 'warning' : 'normal' }, ...sensor.measurements.slice(0, 2).map(value => ({ label: clean(value.label, 22), value: `${typeof value.value === 'number' ? Number(value.value.toFixed(2)) : clean(value.value, 32)}${value.unit ? ` ${value.unit}` : ''}` })), { label: 'Age', value: panelAge(sensor.latest?.observedAt || sensor.latestReceiptAt, now) }], [button('alerts.next', 'Next event'), open], record('sensor', sensor.nodeId))
@@ -178,13 +187,14 @@ export function projectPanelData(base: PanelFrames, data: PanelData, config?: Pa
   }
   const navBinding = bindingForRole(config, 'navigation'), waypoint = data.waypoints.find(value => value.id === navBinding?.sourceId) || (!navBinding ? data.waypoints[0] : undefined)
   if (waypoint) {
-    const position = data.position, valid = position && now - position.at <= 60000, vector = valid ? navigationVector(position, waypoint) : undefined
+    const position = data.position, valid = position && now >= position.at && now - position.at <= 60000, vector = valid ? navigationVector(position, waypoint) : undefined
     const elapsedKey = `xtoc.panels.navigation.started.${hash(waypoint.id)}`; let started = Number(localStorage.getItem(elapsedKey)); if (!started || started > now) { started = now; localStorage.setItem(elapsedKey, String(started)) }
     result.navigation = { ...frame(`NAV · ${clean(waypoint.label, 28)}`, position?.at || 0, [
       { label: 'Checkpoint / elapsed', value: `${clean(waypoint.label, 40)} · ${Math.floor((now - started) / 60000)}m` }, { label: 'Distance / bearing', value: vector ? `${vector.distanceM >= 1000 ? `${(vector.distanceM / 1000).toFixed(2)} km` : `${Math.round(vector.distanceM)} m`} · ${Math.round(vector.bearing)}°` : 'Waiting for current app GPS' },
       { label: 'GPS / elapsed', value: `${panelAge(position?.at, now)} · ${Math.floor((now - started) / 60000)}m on checkpoint` }, { label: 'Position source', value: position ? `${position.source} GPS` : 'Allow location in Panels or Map' },
-    ], [button('navigation.next', 'Next waypoint'), button('navigation.arrived', 'Report arrival', true), open], record('waypoint', waypoint.id, waypoint.record)), layout: 'navigation', ...(vector ? { bearing: { degrees: vector.arrow, distance: vector.distanceM >= 1000 ? `${(vector.distanceM / 1000).toFixed(2)} km` : `${Math.round(vector.distanceM)} m`, label: waypoint.label } } : {}) }
+    ], [button('navigation.next', 'Next waypoint'), button('navigation.arrived', 'Report arrival', true), open], record('waypoint', waypoint.id, waypoint.record)), mapInput: operationalMapInput(record('waypoint', waypoint.id, waypoint.record), waypoint, position, data.mapFeatures || [], now), layout: 'navigation', ...(vector ? { bearing: { degrees: vector.bearing, distance: vector.distanceM >= 1000 ? `${(vector.distanceM / 1000).toFixed(2)} km` : `${Math.round(vector.distanceM)} m`, label: waypoint.label } } : {}) }
   }
+  if (result.navigation.mapInput) result.navigation.mapInput.elapsedSeconds = Math.max(0, Math.floor((now - Number(localStorage.getItem('xtoc.panels.navigation.started.' + hash(result.navigation.mapInput.record.id)))) / 1000))
   const supplyBinding = bindingForRole(config, 'supply'), p = data.projection, touchQty = config?.layout?.bindings?.supply?.quantity ?? 1000
   if (supplyBinding?.sourceType === 'supply-request') {
     const request = p.requests[supplyBinding.sourceId]
@@ -194,7 +204,7 @@ export function projectPanelData(base: PanelFrames, data: PanelData, config?: Pa
     if (transfer && request) result.supply = frame('SUPPLY · TRANSFER', transfer.updatedAt, [{ label: 'Item', value: clean(p.items[request.item]?.name) }, { label: 'Sent / received', value: `${displayQuantity(transfer.dispatched)} / ${displayQuantity(transfer.received)}` }, { label: 'From', value: clean(p.sites[transfer.from]?.name) }, { label: 'Destination', value: clean(p.sites[request.site]?.name) }], [...(p.sites[request.site]?.owner === data.actor && transfer.dispatched > transfer.received ? [button('supply.receive', 'Receive incoming', true), button('supply.receive-transfer', 'Receive incoming', true)] : []), ...(p.sites[transfer.from]?.owner === data.actor && transfer.qty > transfer.dispatched ? [button('supply.issue', 'Issue transfer', true), button('supply.dispatch', 'Issue transfer', true)] : []), button('supply.next', 'Next item'), open], record('supply-transfer', transfer.id, { version: data.inventory?.version, transfer }))
   } else {
     const stock = Object.values(p.stock).find(value => stockKey(value.site, value.bin, value.item) === supplyBinding?.sourceId) || (!supplyBinding ? Object.values(p.stock).find(value => available(value) < value.minimum) || Object.values(p.stock)[0] : undefined)
-    if (stock) result.supply = frame('SUPPLY · STOCK', stock.updatedAt, [{ label: 'Item', value: clean(p.items[stock.item]?.name) }, { label: 'Available / minimum', value: `${displayQuantity(available(stock))} / ${displayQuantity(stock.minimum)} ${p.items[stock.item]?.unit || ''}`, tone: available(stock) < stock.minimum ? 'warning' : 'normal' }, { label: 'Location', value: clean(`${p.sites[stock.site]?.name} / ${stock.bin}`) }, { label: 'Per confirmed touch', value: `${displayQuantity(touchQty)} ${p.items[stock.item]?.unit || ''} · count ${panelAge(stock.countedAt, now)}` }], [...(p.sites[stock.site]?.owner === data.actor ? [button('supply.issue', 'Issue', true), button('supply.receive', 'Receive', true)] : []), button('supply.request', 'Request', true), open], record('stock', stockKey(stock.site, stock.bin, stock.item), { version: data.inventory?.version, stock }))
+    if (stock) result.supply = frame('SUPPLY · STOCK', stock.updatedAt, [{ label: 'Item', value: clean(p.items[stock.item]?.name) }, { label: 'Available / minimum', value: `${displayQuantity(available(stock))} / ${displayQuantity(stock.minimum)} ${p.items[stock.item]?.unit || ''}`, tone: available(stock) < stock.minimum ? 'warning' : 'normal' }, { label: 'Location', value: clean(`${p.sites[stock.site]?.name} / ${stock.bin}`) }, { label: 'Per confirmed touch', value: `${displayQuantity(touchQty)} ${p.items[stock.item]?.unit || ''} · count ${panelAge(stock.countedAt, now)}` }], [...(p.sites[stock.site]?.owner === data.actor ? [button('supply.issue', 'Issue', true), button('supply.receive', 'Receive', true), button('supply.request', 'Request', true)] : []), open], record('stock', stockKey(stock.site, stock.bin, stock.item), { version: data.inventory?.version, stock }))
   }
   for (const role of ['radio', 'team', 'dispatch', 'navigation'] as const) {
     if (!data.sendContext) { result[role].buttons = result[role].buttons.filter(value => ['panel.open', 'team.next', 'team.map', 'radio.recipient', 'dispatch.next', 'navigation.next'].includes(value.id)); continue }
@@ -210,6 +220,10 @@ export function projectPanelData(base: PanelFrames, data: PanelData, config?: Pa
 }
 
 export function panelRecordPath(value: PanelRecord): string {
+  if (value.kind === 'team-overview' || value.kind === 'radio-overview') {
+    if (value.id !== 'overview') throw new Error('The displayed view is unavailable.')
+    return value.kind === 'team-overview' ? '/team' : '/comms'
+  }
   const routes: Record<string, string> = { member: '/team', squad: '/team', message: '/messages', task: '/tasks', event: '/intel', sensor: '/sensors', 'rayhunter-alert': '/sensors', trigger: '/triggers', 'power-asset': '/power', waypoint: '/map', stock: '/inventory', 'supply-request': '/inventory', 'supply-transfer': '/inventory', 'sar-assignment': '/sar' }
   const route = routes[value.kind]
   if (!route || !value.id || value.id.length > 512) throw new Error('The displayed source is unavailable.')
@@ -226,10 +240,12 @@ export async function executePanelDataAction(command: PanelCommand, data: PanelD
   const cycleRole: Partial<Record<string, PanelProfile>> = { 'team.next': 'team', 'radio.recipient': 'radio', 'dispatch.next': 'dispatch', 'alerts.next': 'alerts', 'power.next': 'power', 'navigation.next': 'navigation', 'supply.next': 'supply' }
   const role = cycleRole[command.action]
   if (role) {
-    const options = data.choices.filter(choice => choice.role === role && (role !== 'team' || choice.sourceType === 'member')), current = command.binding || bindingForRole(configuration, role)
+    const options = data.choices.filter(choice => choice.role === role && (!['team', 'radio'].includes(role) || choice.sourceType === 'member')), current = command.binding || bindingForRole(configuration, role)
     if (!options.length) throw new Error('Add a real source in its XTOC module first.')
-    const next = options[(options.findIndex(choice => choice.sourceType === current?.sourceType && choice.sourceId === current.sourceId) + 1) % options.length]
-    return { message: `Displaying ${next.label}.`, binding: { ...current, role, sourceType: next.sourceType, sourceId: next.sourceId, label: next.label } }
+    const recipient = role === 'radio' ? current?.recipientId ?? (current?.sourceType === 'member' ? Number(current.sourceId) : undefined) : undefined
+    const index = role === 'radio' ? options.findIndex(choice => Number(choice.sourceId) === recipient) : options.findIndex(choice => choice.sourceType === current?.sourceType && choice.sourceId === current.sourceId)
+    const next = options[(index + 1) % options.length]
+    return { message: `Displaying ${next.label}.`, binding: { ...current, role, sourceType: next.sourceType, sourceId: next.sourceId, label: next.label, ...(role === 'radio' ? { recipientId: Number(next.sourceId) } : {}) } }
   }
   if (command.action === 'team.map') {
     const member = data.members.find(value => String(value.unitId) === source?.id)
@@ -269,7 +285,7 @@ export async function executePanelDataAction(command: PanelCommand, data: PanelD
     if (source.kind === 'stock') {
       const stock = p.stock[source.id]; if (!stock) throw new Error('The displayed stock record was removed.')
       requireMcpRecordRevision({ version: saved.version, stock }, source.revision)
-      if (command.action === 'supply.request') { const site = Object.values(p.sites).find(value => value.owner === actor); if (!site) throw new Error('Choose an owned acting site in Inventory first.'); operation = { kind: 'request', request: { id: `${actor}:panel-${hash(command.id)}`, site: site.id, bin: stock.bin, item: stock.item, qty, priority: 'routine', neededBy: 0, note, substitutes: '', createdAt: Date.now(), cancelled: false } } }
+      if (command.action === 'supply.request') { const site = p.sites[stock.site]; if (!site || site.owner !== actor) throw new Error('Choose the receiving stock at an owned site in Panels or Inventory before requesting supplies.'); operation = { kind: 'request', request: { id: `${actor}:panel-${hash(command.id)}`, site: site.id, bin: stock.bin, item: stock.item, qty, priority: 'routine', neededBy: 0, note, substitutes: '', createdAt: Date.now(), cancelled: false } } }
       else if (command.action === 'supply.issue' || command.action === 'supply.receive') operation = { kind: 'stock', site: stock.site, bin: stock.bin, item: stock.item, action: command.action === 'supply.issue' ? 'use' : 'receive', qty, note }
       else throw new Error('Choose an action supported by this stock record.')
     } else if (source.kind === 'supply-transfer') {

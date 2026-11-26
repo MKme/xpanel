@@ -1,3 +1,4 @@
+import { panelPublications } from './panelsPublish'
 import { helperBaseUrl } from './helperEndpoint'
 import { fetchHelperResponse } from './helperFetch'
 import { sha256 } from '@noble/hashes/sha2.js'
@@ -10,7 +11,7 @@ export { PANEL_PROFILES, PANEL_THEME } from './panelsModel'
 
 export type PanelPermissions = { view: boolean; control: boolean }
 export type PanelDevice = PanelConfiguration & { id: string; name: string; profile: PanelProfile; ownerApp: 'xtoc' | 'xcom'; clientId: string; online: boolean; lastSeen?: number; paired: boolean; frame?: PanelFrame; permissions?: PanelPermissions; detectedController?: string }
-export type PanelSetupJob = { id?: string; state: string; step?: string; message: string; progress?: number; panelId?: string; pairCode?: string }
+export type PanelSetupJob = { id?: string; state: string; step?: string; message: string; progress?: number; panelId?: string; pairCode?: string; port?: string; displayCheck?: { required: boolean; calibrated: boolean; mode: { colorOrder: 'rgb' | 'bgr'; invert: boolean }; awaitingProof: boolean } }
 export type PanelHostStatus = { ok: boolean; hostId: string; panels: PanelDevice[]; usbPorts: { port: string; description: string; vid?: number; pid?: number }[]; firmware: { available: boolean; version?: string; boards: { id: string; label: string }[] }; addresses?: string[]; tlsPort?: number; setupJob?: PanelSetupJob; error?: string }
 export type PanelsState = { status?: PanelHostStatus; frames?: PanelFrames; panelFrames?: Record<string, PanelFrames>; sources?: PanelSourceChoice[]; error: string; projectionError: string; publisherError: string; pairingRequired: boolean; connected: boolean; lastAction: string }
 const PREFIX = 'xtoc.panels.'
@@ -108,6 +109,7 @@ export async function configurePanel(panel: PanelConfiguration & { panelId: stri
   await request(panel.code ? 'pair' : 'config', { ...configured, app: 'xtoc', clientId: panelClientId() })
   await refreshPanels()
 }
+export async function confirmPanelDisplay(payload: { jobId: string; panelId: string; port: string; colorOrder: 'rgb' | 'bgr'; invert: boolean; confirm: boolean }): Promise<void> { await connectPanels(); await request('display-confirm', payload); await refreshPanels() }
 export async function testPanelDisplay(panelId: string): Promise<void> { await connectPanels(); await request('display-test', { panelId }) }
 export type PanelPreset = PanelConfiguration & { name: string; profile: PanelProfile }
 export function loadPanelPresets(): PanelPreset[] { try { const saved = JSON.parse(localStorage.getItem(`${PREFIX}profiles`) || '[]'); return Array.isArray(saved) ? saved.filter(value => value && typeof value.name === 'string' && ['radio', 'team', 'dispatch', 'alerts', 'power', 'navigation', 'supply'].includes(value.profile)).slice(0, 30) : [] } catch { return [] } }
@@ -248,7 +250,7 @@ async function decoratePanelResults(_overview: PanelFrames, panelFrames: Record<
       const orders = (await Promise.all((receipt.outboxIds || (receipt.outboxId ? [receipt.outboxId] : [])).map(id => getDeliveryOrder(id)))).filter(value => !!value)
       const order = orders[0], states = orders.flatMap(value => value.recipients.map(recipient => recipient.state)), failure = states.find(value => ['failed', 'expired', 'cancelled'].includes(value))
       const delivery = failure || states.sort((a, b) => (milestones[a] ?? -1) - (milestones[b] ?? -1))[0]
-      frames[profile].actionResult = { state: delivery || (receipt.ok ? 'complete' : 'failed'), message: delivery ? `${order!.title} · ${delivery.replaceAll('-', ' ')}${orders.length > 1 ? ` · ${orders.length} parts` : ''}` : receipt.message, at: Math.max(receipt.at, ...orders.map(value => value.updatedAt)), commandId: receipt.id, ...(receipt.outboxId ? { outboxId: receipt.outboxId } : {}) }
+      frames[profile].actionResult = { state: delivery || (receipt.ok ? 'complete' : 'failed'), message: delivery ? `${delivery.replaceAll('-', ' ')} · ${order!.title}${orders.length > 1 ? ` · ${orders.length} parts` : ''}` : receipt.message, at: Math.max(receipt.at, ...orders.map(value => value.updatedAt)), commandId: receipt.id, ...(receipt.outboxId ? { outboxId: receipt.outboxId } : {}) }
       if (delivery && milestones[delivery] !== undefined) frames[profile].progress = { value: milestones[delivery], label: delivery.replaceAll('-', ' ') }
     }
   }
@@ -353,7 +355,7 @@ function startPanelsService(): () => void {
         phase = 'actions'
         await flushPendingResults()
         phase = 'publishing'
-        await request('publish', { app: 'xtoc', clientId: panelClientId(), frames, panelFrames: Object.fromEntries(Object.entries(state.panelFrames || {}).map(([id, value]) => [id, { frames: value }])) })
+        for (const packet of panelPublications('xtoc', panelClientId(), frames, Object.fromEntries(Object.entries(state.panelFrames || {}).map(([id, value]) => [id, { frames: value }])))) await request('publish', packet)
         state = { ...state, frames, connected: !state.status?.error, error: state.status?.error || '' }; notify()
         phase = 'actions'
         // The authenticated session supplies its client identity; no URL query is needed.

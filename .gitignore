@@ -13,3 +13,5 @@ usb-backups/
 firmware/artifact-inventory.json
 
 firmware/tests/*-results.json
+
+.local-ci/

@@ -4,10 +4,10 @@ These are the maintained XPanel adapters and screens used by XTOC and XCOM. Path
 
 | Application | Included sources |
 | --- | --- |
-| XTOC core | `src/core/panels.ts`, `src/core/panelsModel.ts`, `src/core/panelsData.ts`, `src/core/panelsContext.ts`, `src/core/usePanelSource.ts` |
+| XTOC core | `src/core/panels.ts`, `src/core/panelsModel.ts`, `src/core/panelsData.ts`, `src/core/panelsMap.ts`, `src/core/panelsPublish.ts`, `src/core/panelsContext.ts`, `src/core/usePanelSource.ts` |
 | XTOC components | `src/components/PanelAssignmentDialog.tsx`, `src/components/PanelSetup.tsx` |
 | XTOC pages | `src/pages/PanelsPage.tsx`, `src/pages/PanelsManager.tsx`, `src/pages/PanelsPage.css` |
-| XCOM shared | `modules/shared/panels/panelsPower.js`, `modules/shared/panels/panelsSources.js`, `modules/shared/panels/panelsClient.js`, `modules/shared/panels/panelsContext.js` |
+| XCOM shared | `modules/shared/panels/panelsPower.js`, `modules/shared/panels/panelsMap.js`, `modules/shared/panels/panelsSources.js`, `modules/shared/panels/panelsClient.js`, `modules/shared/panels/panelsContext.js` |
 | XCOM screen | `modules/panels/panels.js`, `styles/modules/panels.css` |
 | Packaging references | `packaging/stage-xpanel.ps1`, `packaging/build-xpanel-installer.ps1` |
 
@@ -140,6 +140,7 @@ Load these classic scripts **in this order**, after the existing packet, roster,
 
 ~~~html
 <script src="modules/shared/panels/panelsPower.js"></script>
+<script src="modules/shared/panels/panelsMap.js"></script>
 <script src="modules/shared/panels/panelsSources.js"></script>
 <script src="modules/shared/panels/panelsClient.js"></script>
 <script src="modules/shared/panels/panelsContext.js"></script>
@@ -148,6 +149,8 @@ Load these classic scripts **in this order**, after the existing packet, roster,
 ~~~
 
 `panelsPower.js` contains the existing shared Power `automaticPowerAssets` mapping, generated from XTOC's `src/core/power/autoSetup.ts` with the already bundled esbuild. `panelsSources.js` projects real records and executes native actions; `panelsClient.js` owns management, publishing and the command journal; `panelsContext.js` adds source controls and the global display picker.
+
+`panelsMap.js` builds genuine saved operational vector context for the native north-up map. The existing `modules/shared/xtoc/importedPackets.js?v=offline` dependency loads after packetStore and before Panels sources in the normal index and required offline assets. This makes saved imported map context available at cold start before Map is opened; preserve the existing classic-script query matching so a later Map mount reuses that dependency.
 
 Add the module entry and normal mount branch to the existing loader:
 
@@ -167,13 +170,15 @@ this.currentModuleInstance = window.panelsModule
 
 Start `globalThis.xcomPanels?.start()` from normal application startup after legal acceptance and licence activation. Leaving the module destroys the screen subscription; the shared client keeps publishing and handling permitted touches. Its leader lease and durable command journal prevent duplicate execution across tabs and restart.
 
-The Rayhunter adapter exposes `getActive()`, guarded `open(correlationId)` and the existing `acknowledge()`. Include all four shared scripts, the screen and CSS in the service worker's required assets. Bundle `guides/xpanel.html` and `guides/xpanel.pdf` in offline packaging and Help. Keep the maintained `test:panels` gate and focused saved-USB-update browser cases with the application.
+The Rayhunter adapter exposes `getActive()`, guarded `open(correlationId)` and the existing `acknowledge()`. Include all five shared scripts, the screen and CSS in the service worker's required assets. Bundle `guides/xpanel.html` and `guides/xpanel.pdf` in offline packaging and Help. Keep the maintained `test:panels` gate and focused saved-USB-update browser cases with the application.
 
 XCOM's source catalog uses its native identifiers: `person`/`squad` roster selections, `delivery` order keys, `sar` assignment keys, `rayhunter` correlation IDs, `sos` unit IDs, `sensor` packet keys, `power` node/channel IDs, `equipment` automatic asset IDs, and `waypoint` packet-key/feature-index pairs. Supply uses the shared `stock`, `supply-request` and `supply-transfer` bindings. Map popup assignment resolves the exact feature/marker identity, including distinct co-located records.
 
 `panel.open` selects the bound native record through the mounted module. For inventory, the maintained `InventoryModule.openSource({ sourceType, sourceId })` validates the three supply kinds, increments `requestKey` and renders the same `InventoryWorkspace` with that source. This retains a source request through React mounting and reopens the same record reliably. The shared `xsuite:display-open-source` event remains available to mounted inventory consumers.
 
 Radio replies and check-ins create native Assured Delivery orders. XCOM's check-in uses the saved **My location** shown on the panel; navigation uses a current GPS fix. Dynamic action identities and frozen record revisions bind each touch to its route and source. Result frames follow the existing outbox's queued, transmitted, acknowledged, failed or expired state without redispatching the touch.
+
+Preserve the maintained `modules/shared/delivery/delivery.js` acknowledgement hook: call and await `options.beforeCommit` with the proposed native receipt before persisting it, including a reused receipt. Panels uses that hook to validate the frozen route/security context and encode the ordinary receipt before committing the acknowledgement. Keep native codec chunking and all-part delivery progression intact.
 
 ### Normal Power lifecycle and packaging
 
@@ -217,6 +222,8 @@ The host chooses the per-display role frame before the legacy/global fallback. `
 
 Management requests after bootstrap carry the accepted bearer credential. The host checks app/client ownership. Frames contain up to four lines and four buttons, plus supported metric, navigation, trend, progress and result fields. Button IDs use up to 80 ASCII letters, digits, `_`, `.`, `:` or `-`; `baseId` lets a configured button label/color match a dynamic action ID. Set `permissions.control:false` for a viewing display. UDP **8115** discovers the saved host identity; the paired certificate authenticates its proposed LAN address.
 
+Publish byte-bounded batches with `merge:true`, preserving each complete role frame as one atomic entry. XTOC uses `panelsPublish.ts`; XCOM uses its shared client batching. Count UTF-8 bytes for the complete JSON envelope and keep each request within the maintained 60 KiB publisher budget. Merge each batch into the host's retained role maps rather than replacing roles omitted from that batch. Navigation `mapInput` carries saved operational geometry and actual position/target metadata; the host projects bounded `mapSnippet` coordinates and removes raw map input and routing context from the device response.
+
 ### Immutable records and host-only action context
 
 A frame's `record: { kind, id, revision }` identifies its actual source. The host retains the delivered frame snapshot and copies that record, binding and profile into the authenticated management command for the touch. The app revalidates the target revision, permission, deadline and native store/outbox state before a mutation. Priority takeover keeps the effective global alert's own record and an empty takeover binding.
@@ -228,6 +235,8 @@ Preserve the original packet security mode and key-slot identity when executing 
 ### New setup and saved USB updates
 
 New-device setup supplies the candidate credential and pinned root certificate through USB. The host confirms that the USB-connected candidate returns over authenticated TLS, then waits for the display's saved-settings proof before reporting job `complete`. Preserve the same job ID through that job's running, pairing, activation and completion. Keep the entered Wi-Fi password only in form/RAM through failure and retry; clear its unchanged submitted value only after that exact job reaches verified completion. Retain a newly edited value intended for another setup.
+
+First setup can pause in `display-check` after calibration. Keep its job ID, physical reference-color test and the selected RGB/BGR/inversion mode through `/panels/display-confirm`, then wait for fresh saved-settings proof. The normal form exposes Standard colors, Swap red and blue, Invert light and dark, Apply both corrections and Colors look correct. A completed saved-settings update reuses the accepted calibration and display mode.
 
 For an already paired USB display, **Update connected display** sends:
 
@@ -242,7 +251,7 @@ The integrated applications bundle the approved host runtime, serial installer, 
 
 ## Keeping these copies current
 
-Make changes in the maintained product source, retain its focused and ordinary local checks as applicable to the change, then copy these **ten XTOC and six XCOM source files** byte for byte into the matching integration paths. Keep the application wiring, context controls, source-opening hooks, helper packaging and illustrated guide aligned with that source.
+Make changes in the maintained product source, retain its focused and ordinary local checks as applicable to the change, then copy these **twelve XTOC and seven XCOM source files** byte for byte into the matching integration paths. Keep the application wiring, context controls, source-opening hooks, helper packaging and illustrated guide aligned with that source.
 
 After importing the Panels CSS, update the products' existing generated MISSION/MISSION TEAL surfaces. From `XTOC/xtoc-web`, `node tools/build-mission-skin.mjs` refreshes `src/mission-surfaces.css` and sibling XCOM `xcom/styles/mission-surfaces.css`. Review the generated delta and preserve existing local edits. `node tools/build-mission-skin.mjs --check` verifies the generated files; `npm run test:skins` also exercises unit and browser checks. This is a maintainer build step; installed applications include the generated styles.
 
@@ -261,3 +270,5 @@ The source reference scripts in `packaging/` belong in the maintained XTOC `scri
 For Linux source integration, `host/install_linux_runtime.py` consumes the product's existing bundled platform wheels and portable installer sources. Its installer/update and launcher wiring is maintained in the product repository. Native platform qualification belongs with that product's release process.
 
 These maintainer steps prepare an application build. The operator follows the illustrated Panels guide inside the finished application.
+
+For XTOC PWA builds, include `xpanel` in the compact guide HTML precache allowlist, add `guides/xpanel.pdf`, and include `guides/guide-assets/xpanel/**/*.{png,jpg,jpeg,json}` in the existing Workbox patterns. Keep the guide, PDF and every image referenced by the canonical XPanel guide in the generated service-worker precache. XTOC's local `scripts/tests/xpanel-package.test.cjs` contract checks eligibility against the actual PWA configuration.

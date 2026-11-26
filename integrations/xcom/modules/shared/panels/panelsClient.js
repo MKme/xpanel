@@ -17,7 +17,7 @@
 
   function config() {
     const saved = read(CONFIG, {}), list = members()
-    const next = { clientId: saved.clientId || id(), unitId: Number(saved.unitId) || (list.length === 1 ? list[0].unitId : 0), transport: saved.transport || 'auto', channel: Number.isInteger(saved.channel) ? saved.channel : null }
+    const next = { clientId: saved.clientId || id(), unitId: Number(saved.unitId) || (list.length === 1 ? list[0].unitId : 0), transport: saved.transport || 'auto', channel: Number.isInteger(saved.channel) ? saved.channel : null, securityMode: ['auto','C','S'].includes(saved.securityMode) ? saved.securityMode : 'auto',replies:{'radio.received':saved.replies?.['radio.received']||'Received','radio.checkpoint':saved.replies?.['radio.checkpoint']||'At checkpoint','radio.supplies':saved.replies?.['radio.supplies']||'Need supplies'} }
     if (!saved.clientId) write(CONFIG, next)
     return next
   }
@@ -37,6 +37,107 @@
   function teamId() {
     if (typeof globalThis.getActiveTeamId === 'function') return String(globalThis.getActiveTeamId() || '')
     try { return String(localStorage.getItem('xcom.xtoc.activeTeamId') || '') } catch (_) { return '' }
+  }
+  const receivedDisplay=new WeakMap(),receivedObservation=new WeakMap()
+  const canonical = value => JSON.stringify(value && typeof value === 'object' ? Object.fromEntries(Object.keys(value).sort().map(key=>[key,JSON.parse(canonical(value[key])||'null')])) : value)
+  function keyFor(meta) {
+    const active=globalThis.getCommsActiveKey?.(),stored=globalThis.getTeamKey?.(meta.teamId,meta.kid)
+    if(meta.teamId&&typeof globalThis.getTeamKey==='function')return stored||null
+    if(stored?.keyB64Url)return stored
+    return active&&Number(active.kid)===Number(meta.kid)&&String(active.teamId||'')===String(meta.teamId||'')?active:null
+  }
+  async function keyRevision(key) {
+    if(!key?.keyB64Url)throw new Error('Load the selected team key in Comms before sending from a display.')
+    const bytes=globalThis.decodeBase64Url?.(key.keyB64Url)
+    if(!(bytes instanceof Uint8Array)||bytes.length!==32)throw new Error('The selected team key is invalid. Import the correct key in Comms.')
+    if(!globalThis.crypto?.subtle)throw new Error('Open the installed secure XCOM application to use encrypted reports.')
+    return [...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(value=>value.toString(16).padStart(2,'0')).join('')
+  }
+  async function frameSecurity(ctx,role,source,traffic) {
+    const active=globalThis.getCommsActiveKey?.(),session=globalThis.xcomSecureSession?.getStatus?.(),cfg=ctx.cfg||config()
+    let received=null
+    const candidates=[source?.data?.payload,source?.data?.raw,source?.data?.packet,source?.data?.wrapper]
+    if(source?.data?.orderKey){const order=(await globalThis.xcomDelivery?.listOrders?.()||[]).find(row=>row.key===source.data.orderKey);candidates.unshift(order?.payload,order?.raw)}
+    if(role==='radio'){const last=(traffic||[]).filter(row=>row.dir==='in').at(-1);candidates.unshift(last?.raw,last?.text,last?.payload)}
+    for(const candidate of candidates){try{const parsed=typeof candidate==='string'?globalThis.parsePacket?.(candidate):candidate;if(parsed&&['C','S'].includes(parsed.mode)){received=parsed;break}}catch{}}
+    const signed=received&&globalThis.xcomSecureSession?.unwrapSecureSessionPacketForDecode?.(received)?.meta
+    const mode=received?.mode==='S'?'S':cfg.securityMode==='C'?'C':cfg.securityMode==='S'||active?'S':'C'
+    const selectedKid=Number(received?.mode==='S'?received.kid:active?.kid),keyTeam=received?.mode==='S'&&globalThis.getTeamKey?.(ctx.team,selectedKid)?ctx.team:active?active.teamId||'':ctx.team
+    const metadata={...(ctx.person?{senderUnitId:ctx.person.unitId}:{}),...(ctx.route?{adapter:ctx.route.adapter,route:structuredClone(ctx.route)}:{}),teamId:String(keyTeam||''),mode,
+      ...(mode==='S'&&Number.isInteger(selectedKid)&&selectedKid>=1&&selectedKid<=65535?{kid:selectedKid}:{}),
+      signing:session?.status==='linked'||!!signed||(!globalThis.xcomSecureSession?.getStatus&&!!read('xcom.secureSession.active.v1',null)),...(session?.status==='linked'?{sessionId:session.sessionIdHex,opId:session.opId}:{}),replies:{...cfg.replies}}
+    let sourceBytes
+    if(mode==='S'){try{const key=keyFor(metadata),revision=await keyRevision(key)
+      if(received?.mode==='S'){const wrapper=globalThis.xcomSecureSession?.unwrapSecureSessionPacketForDecode?.(received)?.wrapper||received;if(!globalThis.decodeSecurePayload)throw new Error('Secure decoder unavailable');sourceBytes=globalThis.decodeSecurePayload(wrapper.payload,key.keyB64Url,globalThis.makeSecureAad('X1',wrapper.templateId,'S',wrapper.id,wrapper.part,wrapper.total,wrapper.kid))}
+      metadata.keyRevision=revision
+    }catch{}}
+    if(received&&['radio','dispatch'].includes(role)){
+      metadata.sourcePacketId=received.id
+      try{const wrapper=globalThis.xcomSecureSession?.unwrapSecureSessionPacketForDecode?.(received)?.wrapper||received;if(wrapper.mode==='C')sourceBytes=globalThis.decodeBase64Url(wrapper.payload)
+        const payload=sourceBytes&&globalThis.encodeBase64Url(sourceBytes),decoded=payload&&(wrapper.templateId===13?globalThis.decodeMessageClear(payload):wrapper.templateId===3?globalThis.decodeTaskClear(payload):null)
+        if(Number.isInteger(decoded?.src)&&decoded.src>0&&decoded.src<=65535)metadata.recipientId=String(decoded.src)
+        if(typeof decoded?.text==='string')receivedDisplay.set(metadata,short([decoded.subject,decoded.text].filter(Boolean).join(' · '),100))
+        if(Number.isFinite(decoded?.t)&&decoded.t>0&&decoded.t<=Date.now()+5000)receivedObservation.set(metadata,decoded.t)
+      }catch{}
+    }
+    return metadata
+  }
+  async function validateReceiptContext(command,ctx) {
+    if(!Number.isFinite(command?.createdAt)||!Number.isFinite(command?.expiresAt)||command.expiresAt<=Date.now()||command.createdAt>command.expiresAt)throw new Error('This display action expired. Tap the refreshed display again.')
+    const meta=command.context
+    if(!meta||!['C','S'].includes(meta.mode)||!ctx.person||meta.senderUnitId!==ctx.person.unitId||meta.adapter!==ctx.route?.adapter||canonical(meta.route)!==canonical(ctx.route))throw new Error('The sending settings changed. Tap the refreshed display again.')
+    if(meta.mode==='S'){
+      if(!Number.isInteger(meta.kid)||meta.kid<1||meta.kid>65535||!meta.keyRevision)throw new Error('Load the correct secure team key in Comms, then refresh the display.')
+      if(await keyRevision(keyFor(meta))!==meta.keyRevision)throw new Error('The team key changed. Review Comms keys and tap the refreshed display.')
+    }
+    const status=globalThis.xcomSecureSession?.getStatus?.()
+    if(meta.signing){if(status?.status!=='linked'||status.sessionIdHex!==meta.sessionId||status.opId!==meta.opId)throw new Error('Relink the selected Secure Session in Comms before sending this report.')}
+    else if(status?.status==='linked')throw new Error('Secure Session changed. Tap the refreshed display again.')
+    return true
+  }
+  async function validateNativeReceipt(command,ctx,line) {
+    await validateReceiptContext(command,ctx)
+    if(!globalThis.xsuiteAssuredDelivery?.decodeDeliveryReceiptLine?.(line))throw new Error('The normal delivery receipt is unavailable. Open Assured Delivery and retry.')
+    const max=ctx.route.adapter==='meshcore'?160:ctx.route.adapter==='meshtastic'?180:800
+    if(typeof line!=='string'||line.length>max)throw new Error('This native acknowledgement needs a compatible link. Select MANET or open Assured Delivery on the main app.')
+    return true
+  }
+  async function protectPacket(command,ctx,clearPacket) {
+    await validateReceiptContext(command,ctx)
+    const meta=command.context
+    let packet=globalThis.parsePacket?.(clearPacket)
+    if(!packet||packet.mode!=='C')throw new Error('The report could not be composed by the normal packet codec.')
+    let payload=clearPacket
+    if(meta.mode==='S'){
+      if(!Number.isInteger(meta.kid)||meta.kid<1||meta.kid>65535||!meta.keyRevision)throw new Error('Load the correct secure team key in Comms, then refresh the display.')
+      const key=keyFor(meta)
+      if(await keyRevision(key)!==meta.keyRevision)throw new Error('The team key changed. Review Comms keys and tap the refreshed display.')
+      if(!globalThis.encodeSecurePayloadV2Compact||!globalThis.makeSecureAad||!globalThis.wrapSecure)throw new Error('Secure packet support is still loading. Reopen Comms and retry.')
+      const bytes=globalThis.decodeBase64Url(packet.payload),aad=globalThis.makeSecureAad('X1',packet.templateId,'S',packet.id,1,1,meta.kid)
+      payload=globalThis.wrapSecure(packet.templateId,packet.id,1,1,meta.kid,globalThis.encodeSecurePayloadV2Compact(bytes,key.keyB64Url,aad))
+    }
+    const ss=globalThis.xcomSecureSession,status=ss?.getStatus?.()
+    if(meta.signing){
+      if(status?.status!=='linked'||status.sessionIdHex!==meta.sessionId||status.opId!==meta.opId||!ss.maybeSignPacketText||!ss.unwrapSecureSessionPacketForDecode)throw new Error('Relink the selected Secure Session in Comms before sending this report.')
+      payload=await ss.maybeSignPacketText(payload)
+      const signed=ss.unwrapSecureSessionPacketForDecode(globalThis.parsePacket(payload))?.meta
+      if(!signed||signed.sessionIdHex!==meta.sessionId||signed.opId!==meta.opId)throw new Error('Secure Session signing failed. The report was not queued.')
+    }else if(status?.status==='linked')throw new Error('Secure Session changed. Tap the refreshed display again.')
+    packet=globalThis.parsePacket(payload)
+    const max=ctx.route.adapter==='meshcore'?160:ctx.route.adapter==='meshtastic'?180:800
+    const parts=globalThis.chunkPacketByMaxChars?globalThis.chunkPacketByMaxChars(packet,max):[payload]
+    if(!Array.isArray(parts)||!parts.length||parts.some(part=>typeof part!=='string'||part.length>max))throw new Error('The composed report cannot fit the selected radio. Review Comms and retry.')
+    return parts
+  }
+  function publicationBatches(app,clientId,frames,panelFrames,limit=60*1024){
+    if(Object.keys(panelFrames).length>32)throw new Error('A panel host supports up to 32 displays.')
+    const bytes=value=>new TextEncoder().encode(JSON.stringify(value)).length,empty=()=>({app,clientId,merge:true}),packets=[]
+    let packet=empty(),count=0
+    const add=(role,frame,panelId)=>{const put=value=>{if(panelId===undefined)(value.frames||={})[role]=frame;else ((value.panelFrames||={})[panelId]||={frames:{}}).frames[role]=frame};const next=JSON.parse(JSON.stringify(packet));put(next)
+      if(bytes(next)>limit){if(count)packets.push(packet);packet=empty();put(packet);count=1;if(bytes(packet)>limit)throw new Error('The '+role+' page'+(panelId?' on '+panelId:'')+' exceeds the panel host limit. Shorten its custom text or context.')}else{packet=next;count++}}
+    for(const [role,frame]of Object.entries(frames))add(role,frame)
+    for(const [id,value]of Object.entries(panelFrames))for(const [role,frame]of Object.entries(value.frames))add(role,frame,id)
+    if(count)packets.push(packet);return packets
   }
   function context() {
     const cfg = config(), route = routeFor(cfg), person = members().find(row => row.unitId === cfg.unitId), team = teamId()
@@ -59,13 +160,14 @@
     const last = (traffic || []).filter(row => row.dir === 'in').at(-1)
     let lastText = last?.text || 'Waiting for traffic'
     try { const packet = globalThis.parsePacket?.(lastText); if (packet?.templateId === 13 && packet.mode === 'C') lastText = globalThis.decodeMessageClear(packet.payload).text || lastText } catch (_) { /* Keep the received text if decoding is unavailable. */ }
+    const sendContext=await frameSecurity(ctx,'radio',null,traffic);if(receivedDisplay.has(sendContext))lastText=receivedDisplay.get(sendContext);else if(sendContext.sourcePacketId&&sendContext.mode==='S'&&!sendContext.keyRevision)lastText='Secure message · load key in Comms';ctx.key=hash(canonical([ctx.key,sendContext]))
     const radioButtons = route && person ? [{ id: 'radio:received:' + ctx.key, label: 'RECEIVED' }, { id: 'radio:enroute:' + ctx.key, label: 'EN ROUTE' }] : []
     const roster = members(), alert = await currentAlert(), location = globalThis.getDefaultUserLocation?.()
     const hasLocation = location && Number.isFinite(Number(location.lat)) && Number.isFinite(Number(location.lon))
     const buttons = route && person && hasLocation ? [{ id: 'team:checkin:' + ctx.key, label: 'CHECK IN' }] : []
     return {
-      radio: frame('XCOM RADIO', [{ label: 'Connection', value: route ? route.label + (route.channel != null ? ' CH ' + route.channel : '') : 'Connect a radio or MANET in XCOM', tone: route ? 'ok' : 'warning' }, { label: 'Team / person', value: [ctx.team, person?.label].filter(Boolean).join(' / ') || 'Choose person in Panels' }, { label: 'Last received', value: lastText }, { label: 'Destination', value: route?.destination || 'Selected channel / group' }], radioButtons),
-      team: frame('XCOM TEAM', [{ label: 'Roster', value: roster.length + ' people' }, { label: 'Selected', value: person?.label || 'Choose person in Panels' }, { label: 'Recent reports', value: roster.filter(row => Date.now() - Number(row.lastSeenAt || row.radioLastReportAt || 0) < 15 * 60000).length + ' within 15 min' }, { label: 'Check-in location', value: hasLocation ? Number(location.lat).toFixed(4) + ', ' + Number(location.lon).toFixed(4) + ' (XCOM saved)' : 'Set My location in XCOM' }], buttons),
+      radio: { ...frame('XCOM RADIO', [{ label: 'Connection', value: route ? route.label + (route.channel != null ? ' CH ' + route.channel : '') : 'Connect a radio or MANET in XCOM', tone: route ? 'ok' : 'warning' }, { label: 'Team / person', value: [ctx.team, person?.label].filter(Boolean).join(' / ') || 'Choose person in Panels' }, { label: 'Last received', value: lastText }, { label: 'Destination', value: route?.destination || 'Selected channel / group' }], radioButtons),context:sendContext },
+      team: { ...frame('XCOM TEAM', [{ label: 'Roster', value: roster.length + ' people' }, { label: 'Selected', value: person?.label || 'Choose person in Panels' }, { label: 'Recent reports', value: roster.filter(row => Date.now() - Number(row.lastSeenAt || row.radioLastReportAt || 0) < 15 * 60000).length + ' within 15 min' }, { label: 'Check-in location', value: hasLocation ? Number(location.lat).toFixed(4) + ', ' + Number(location.lon).toFixed(4) + ' (XCOM saved)' : 'Set My location in XCOM' }], buttons),context:sendContext },
       alerts: frame(alert?.title || 'XCOM ALERTS', alert ? [{ label: alert.label, value: alert.message, tone: 'warning' }, { label: 'Received', value: alert.at ? new Date(alert.at).toLocaleTimeString() : 'Time unavailable' }] : [{ label: 'Status', value: 'No active alerts', tone: 'ok' }], alert?.acknowledge ? [{ id: 'alerts:ack:' + hash(alert.key), label: 'ACKNOWLEDGE' }] : []),
     }
   }
@@ -103,27 +205,21 @@
       alert.acknowledge(); return { ok: true, message: 'Alert acknowledged in XCOM.' }
     }
     const ctx = context()
-    if (!ctx.route || !ctx.person || !command.action.endsWith(':' + ctx.key)) throw new Error('The selected connection or person changed.')
+    if (!ctx.route || !ctx.person) throw new Error('The selected connection or person changed.')
     let payload, title
     if (command.action.startsWith('team:checkin:')) {
       const location = globalThis.getDefaultUserLocation?.()
       if (!location || !Number.isFinite(Number(location.lat)) || !Number.isFinite(Number(location.lon))) throw new Error('Set My location in XCOM before checking in.')
       payload = globalThis.makeCheckinLocClearPacket({ unitId: ctx.person.unitId, lat: Number(location.lat), lon: Number(location.lon), t: now, status: 0 }); title = ctx.person.label + ' check-in'
     } else {
-      const text = command.action.startsWith('radio:received:') ? 'Received' : 'En route'
-      payload = globalThis.makeMessageClearPacket({ src: ctx.person.unitId, dst: 0, prec: 'R', msgType: 0, text, t: now }); title = ctx.person.label + ': ' + text
+      const text = command.action.startsWith('radio:received:') ? command.context?.replies?.['radio.received']||'Received' : 'En route'
+      payload = globalThis.makeMessageClearPacket({ src: ctx.person.unitId, dst: Number(command.context?.recipientId)||0, prec: 'R', msgType: 0, text, t: now }); title = ctx.person.label + ': ' + text
     }
-    const max = ctx.route.adapter === 'meshcore' ? 160 : ctx.route.adapter === 'meshtastic' ? 180 : 800
-    if (payload.length > max) throw new Error('This report exceeds the selected connection size.')
-    const outbox = globalThis.xcomDelivery?.outbox?.()
-    if (!outbox) throw new Error('Assured Delivery is still starting. Retry after XCOM reconnects.')
-    const engine = globalThis.xsuiteAssuredDelivery
-    if (!engine?.nativeDeliveryOrder) throw new Error('The normal radio delivery engine is still starting.')
-    // Atomically save a normal native order with the tap's original deadline.
-    // A later reconnect cannot turn an expired touch into a transmission.
-    const order = { ...engine.nativeDeliveryOrder(payload, { ...ctx.route }, await outbox.storage.number(), now), id: 'panel:' + command.id, title, source: { module: 'panels', routeKey: ctx.key, record: command.id }, expiresAt: command.expiresAt }
-    await outbox.storage.add([order])
-    await outbox.tick()
+    const parts=await protectPacket(command,ctx,payload),outbox=globalThis.xcomDelivery?.outbox?.(),engine=globalThis.xsuiteAssuredDelivery
+    if(!outbox||!engine?.nativeDeliveryOrder)throw new Error('Assured Delivery is still starting. Retry after XCOM reconnects.')
+    const rows=[]
+    for(let index=0;index<parts.length;index++)rows.push({...engine.nativeDeliveryOrder(parts[index],{...ctx.route},await outbox.storage.number(),now),id:'panel:'+command.id+(parts.length>1?':'+(index+1):''),title,source:{module:'panels',routeKey:ctx.key,record:command.id},expiresAt:command.expiresAt})
+    await outbox.storage.add(rows);await outbox.tick()
     return { ok: true, message: 'Saved in Assured Delivery; check the radio send status in XCOM.' }
   }
   class PanelsClient {
@@ -132,6 +228,8 @@
     getConfig() { return config() }
     setConfig(partial) {
       const old = config(), next = { ...old, ...partial, clientId: old.clientId }
+      if(!next.replies||Object.values(next.replies).some(text=>typeof text!=='string'||!text.trim()||text.length>240))throw new Error('Enter each quick reply using 1 to 240 characters.')
+      if(!['auto','C','S'].includes(next.securityMode))throw new Error('Choose Automatic, Clear or Secure for display reports.')
       if (!['auto', 'meshtastic', 'meshcore', 'halow', 'reticulum'].includes(next.transport)) throw new Error('Choose a supported connection.')
       if (!Number.isInteger(Number(next.unitId)) || Number(next.unitId) < 0 || Number(next.unitId) > 65535) throw new Error('Choose a roster person.')
       if (next.channel != null && (!Number.isInteger(Number(next.channel)) || Number(next.channel) < 0 || Number(next.channel) > 7)) throw new Error('Choose a mesh channel from 0 to 7.')
@@ -193,6 +291,7 @@
       const body = options?.reuseSettings === true ? { port: options.port, board: options.board || 'auto', reuseSettings: true } : options
       return await this.manage('setup', body, accepted)
     }
+    async confirmDisplay(payload) { const result=await this.request('/panels/display-confirm',payload);await this.refresh();return result }
     async manage(path, body, accepted) { if (!this.token) await this.session(); const result = await this.request('/panels/' + path, { ...body, app: 'xcom', clientId: config().clientId }); accepted?.(result); await this.refresh(); return result }
     leader() {
       const now = Date.now(), lease = read(LEASE, {}), priority = context().route ? 1 : 0
@@ -211,7 +310,7 @@
         const panelFrames = {}
         for(const panel of this.state.panels.filter(p=>p.ownerApp==='xcom'&&p.clientId===config().clientId&&p.paired)) panelFrames[panel.id]={frames:sources?await sources.build(context(),panel,this.state.catalog):frames}
         this.state.panelFrames=panelFrames; this.notify()
-        await this.request('/panels/publish', { app: 'xcom', clientId: config().clientId, frames, panelFrames })
+        for(const packet of publicationBatches('xcom',config().clientId,frames,panelFrames))await this.request('/panels/publish',packet)
         const response = await this.request('/panels/commands?clientId=' + encodeURIComponent(config().clientId))
         for (const command of response.commands || []) {
           let result
@@ -226,5 +325,5 @@
   }
   globalThis.xcomPanels = new PanelsClient()
   globalThis.addEventListener?.('pageshow', event => { if (event.persisted) globalThis.xcomPanels.start() })
-  globalThis.xcomPanelsContract = { buildFrames, perform, context, routeFor, claimCommand }
+  globalThis.xcomPanelsContract = { buildFrames, perform, context, routeFor, claimCommand, frameSecurity, receivedDisplayText:context=>receivedDisplay.get(context), receivedObservationTime:context=>receivedObservation.get(context)||0, protectPacket, validateReceiptContext, validateNativeReceipt, publicationBatches }
 })()

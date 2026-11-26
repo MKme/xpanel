@@ -1,0 +1,167 @@
+{
+  "schema": "xpanel-screenshots.v1",
+  "images": [
+    {
+      "file": "xcom-panels-navigation.png",
+      "product": "XCOM",
+      "view": "Current XCOM Navigation preview with the same NORTH-UP vector presentation, current GPS age and distance, saved route, boundary and recorded track",
+      "data": "training",
+      "method": "Actual application UI captured headlessly in an isolated browser with explicitly labeled synthetic training records and simulated device or transport responses",
+      "width": 320,
+      "height": 241,
+      "sha256": "247f2e688865d508e2cd03ee30e667c135ac80bfe7f0965b2f241231beef3c63",
+      "capturedAt": "2026-11-26T01:30:55.057585+00:00"
+    },
+    {
+      "file": "xtoc-panels-alerts.png",
+      "product": "XTOC",
+      "view": "XTOC Alert station showing a current equipment warning and its local acknowledgement action",
+      "data": "training",
+      "method": "Actual application UI captured headlessly in an isolated browser with explicitly labeled synthetic training records and simulated device or transport responses",
+      "width": 1450,
+      "height": 1000,
+      "sha256": "7a6c99bd398b62ede51aa5cecc2664c9f56790d0a3fd8caef8d16130c6f349bf",
+      "capturedAt": "2026-11-25T22:41:49.805964+00:00"
+    },
+    {
+      "file": "xtoc-panels-navigation.png",
+      "product": "XTOC",
+      "view": "XTOC native-size NORTH-UP operational map with current position, target, saved route and boundary",
+      "data": "training",
+      "method": "Actual application UI captured headlessly in an isolated browser with explicitly labeled synthetic training records and simulated device or transport responses",
+      "width": 321,
+      "height": 241,
+      "sha256": "89cddafbc8211488c5177a6e1d9915d4e9c9068967957829b387ef1aa8aa5fd1",
+      "capturedAt": "2026-11-26T01:27:31.104870+00:00"
+    },
+    {
+      "file": "xtoc-panels-setup.png",
+      "product": "XTOC",
+      "view": "XTOC integrated USB setup confirming the display's saved connection",
+      "data": "training",
+      "method": "Actual application UI captured headlessly in an isolated browser with explicitly labeled synthetic training records and simulated device or transport responses",
+      "width": 1450,
+      "height": 1000,
+      "sha256": "4ffb10ef81fc2c7f907b9b47be76696781baa72534d4829ebe5d62bcd1913c97",
+      "capturedAt": "2026-11-25T22:41:59.493129+00:00"
+    },
+    {
+      "file": "xtoc-panels-upgrade.jpg",
+      "product": "XTOC",
+      "view": "XTOC ordinary USB upgrade with blank Wi-Fi fields and saved settings verified over LAN",
+      "data": "physical-device",
+      "method": "Actual installed application result with a USB-connected CYD and saved settings verified over LAN",
+      "width": 1280,
+      "height": 720,
+      "sha256": "ecdc4491023d2692734dba5d823d175a9e430e6b5f0f0a8009c794f43d6c0034",
+      "capturedAt": "2026-11-26T01:40:05.293108+00:00"
+    },
+    {
+      "file": "xtoc-panels.png",
+      "product": "XTOC",
+      "view": "XTOC Panels with seven station roles, paired displays and a live CYD preview",
+      "data": "training",
+      "method": "Actual application UI captured headlessly in an isolated browser with explicitly labeled synthetic training records and simulated device or transport responses",
+      "width": 1450,
+      "height": 1000,
+      "sha256": "6cf74237d87ac155db2510443d2252896b4d8b952c08fbf7c1d2508272414f99",
+      "capturedAt": "2026-11-25T22:41:49.649355+00:00"
+    },
+    {
+      "file": "xtoc-relief-colors.png",
+      "product": "XTOC",
+      "view": "XTOC first-use color confirmation, reference labels and correction choices",
+      "data": "training",
+      "method": "Actual application UI captured headlessly in an isolated browser with explicitly labeled synthetic training records and simulated device or transport responses",
+      "width": 1450,
+      "height": 1040,
+      "sha256": "ae1e9cfe2e296d0e920514b9ccf4affb3acad822763febcab89543a756376114",
+      "capturedAt": "2026-11-26T02:02:48.734Z",
+      "sourceBuildId": "sha256:69e88276430a349f9e2bcf0888056515883154e58df6da4a2c867c4728dd4fbf"
+    },
+    {
+      "file": "xtoc-relief-context.png",
+      "product": "XTOC",
+      "view": "XTOC assigning a selected equipment record to a paired display",
+      "data": "training",
+      "method": "Actual application UI captured headlessly in an isolated browser with explicitly labeled synthetic training records and simulated device or transport responses",
+      "width": 1450,
+      "height": 1040,
+      "sha256": "6861bc7592cc78b559434370c456656042fd5ac6e305800843483226258f23d9",
+      "capturedAt": "2026-11-26T02:02:47.916Z",
+      "sourceBuildId": "sha256:69e88276430a349f9e2bcf0888056515883154e58df6da4a2c867c4728dd4fbf"
+    },
+    {
+      "file": "xtoc-relief-dispatch.png",
+      "product": "XTOC",
+      "view": "XTOC Dispatch with a training access-route inspection, destination, deadline and task-report controls",
+      "data": "training",
+      "method": "Actual application UI captured headlessly in an isolated browser with explicitly labeled synthetic training records and simulated device or transport responses",
+      "width": 1450,
+      "height": 1040,
+      "sha256": "9d4a656e4126657ba884308987ec24e76b7f8df120f541b3763929dde5855bd8",
+      "capturedAt": "2026-11-26T02:02:40.445Z",
+      "sourceBuildId": "sha256:69e88276430a349f9e2bcf0888056515883154e58df6da4a2c867c4728dd4fbf"
+    },
+    {
+      "file": "xtoc-relief-navigation.png",
+      "product": "XTOC",
+      "view": "Navigation assigned to the saved East reception checkpoint, with the publishing application's position, NORTH-UP vector map and arrival control",
+      "data": "training",
+      "method": "Actual application UI captured headlessly in an isolated browser with explicitly labeled synthetic training records and simulated device or transport responses",
+      "width": 1450,
+      "height": 1040,
+      "sha256": "adfae1a1bec28cd75136c2c82dc1cf3976f1a75ac8b883771393c03074980309",
+      "capturedAt": "2026-11-26T02:02:48.448Z",
+      "sourceBuildId": "sha256:69e88276430a349f9e2bcf0888056515883154e58df6da4a2c867c4728dd4fbf"
+    },
+    {
+      "file": "xtoc-relief-power.png",
+      "product": "XTOC",
+      "view": "XTOC Power monitor with a selected communications battery, charge, input, load and local warning controls",
+      "data": "training",
+      "method": "Actual application UI captured headlessly in an isolated browser with explicitly labeled synthetic training records and simulated device or transport responses",
+      "width": 1450,
+      "height": 1040,
+      "sha256": "dca21b01df8a4c0fed464408daebc3aeeeb26576854b649bdf91167a7df4d619",
+      "capturedAt": "2026-11-26T02:02:48.226Z",
+      "sourceBuildId": "sha256:69e88276430a349f9e2bcf0888056515883154e58df6da4a2c867c4728dd4fbf"
+    },
+    {
+      "file": "xtoc-relief-radio.png",
+      "product": "XTOC",
+      "view": "Radio console following Route team Delta's reception report, with a Received reply saved to the normal outbox and visibly Queued",
+      "data": "training",
+      "method": "Actual application UI captured headlessly in an isolated browser with explicitly labeled synthetic training records and simulated device or transport responses",
+      "width": 1450,
+      "height": 1040,
+      "sha256": "a307e08bcfe64037f396a41b223949dbf65af4728b189da79ab913c8bde82528",
+      "capturedAt": "2026-11-26T02:02:47.774Z",
+      "sourceBuildId": "sha256:69e88276430a349f9e2bcf0888056515883154e58df6da4a2c867c4728dd4fbf"
+    },
+    {
+      "file": "xtoc-relief-supply.png",
+      "product": "XTOC",
+      "view": "XTOC Supply desk after a recorded 5 L water issue, with 75 L remaining and its Complete result",
+      "data": "training",
+      "method": "Actual application UI captured headlessly in an isolated browser with explicitly labeled synthetic training records and simulated device or transport responses",
+      "width": 1450,
+      "height": 1040,
+      "sha256": "ea7f0b5d13428715458c849ccaba35910922f810f0dd5ec54a905db41fc6d70e",
+      "capturedAt": "2026-11-26T02:02:42.960Z",
+      "sourceBuildId": "sha256:69e88276430a349f9e2bcf0888056515883154e58df6da4a2c867c4728dd4fbf"
+    },
+    {
+      "file": "xtoc-relief-team.png",
+      "product": "XTOC",
+      "view": "Team status follows the reception crew's reported status, last check-in and position age, with Request check-in and Open map controls",
+      "data": "training",
+      "method": "Actual application UI captured headlessly in an isolated browser with explicitly labeled synthetic training records and simulated device or transport responses",
+      "width": 1450,
+      "height": 1040,
+      "sha256": "39ed16168174b4fff2f17195edf523078c1c6a1dd343c80c0ed79930eb40b360",
+      "capturedAt": "2026-11-26T02:02:39.729Z",
+      "sourceBuildId": "sha256:69e88276430a349f9e2bcf0888056515883154e58df6da4a2c867c4728dd4fbf"
+    }
+  ]
+}

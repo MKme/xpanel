@@ -45,6 +45,18 @@ int main() {
  auto explicitMode=preserveVerifiedAuto({2,0},{1,1},true,true);assert(explicitMode.order==2&&explicitMode.invert==0);
  auto recognized=preserveVerifiedAuto({0,-1},{1,1},true,false);assert(recognized.order==0&&recognized.invert==-1);
  auto factory=preserveVerifiedAuto({0,-1},{0,-1},false,true);assert(factory.order==0&&factory.invert==-1);
+ assert(validMapPoint(0,0)&&validMapPoint(303,79));assert(!validMapPoint(304,79)&&!validMapPoint(2,80)&&!validMapPoint(-1,2)&&!validMapPoint(NAN,2));
+ assert(mapPositionCurrent(100000,100000,true));assert(mapPositionCurrent(100000,40000,true));assert(!mapPositionCurrent(100000,39999,true));assert(!mapPositionCurrent(100000,100001,true));assert(!mapPositionCurrent(100000,0,true));assert(!mapPositionCurrent(100000,90000,false));
+ const auto map=mapRect();assert(map.w==304&&map.h==80&&map.y+map.h<=buttonRect(0).y);const auto detail=detailTabRect();for(size_t i=0;i<4;i++)assert(!detail.contains(buttonRect(i).x,buttonRect(i).y));
+ assert(positionAction("navigation.arrived:checkpoint")&&positionAction("navigation.start:checkpoint")&&!positionAction("navigation.next:checkpoint"));
+ assert(!appSourceStale(false,true,false,1000,1000));assert(!appSourceStale(true,false,false,1000,1000));
+ assert(appSourceStale(true,true,false,1000,1000));assert(!appSourceStale(true,true,true,16000,1000));assert(appSourceStale(true,true,true,16001,1000));
+ assert(footerState(true,true,true,false,true,1000,1000)==FooterState::AppStale);
+ assert(footerState(true,true,true,true,true,16001,1000)==FooterState::AppStale);
+ assert(footerState(true,true,true,true,true,16001,16001)==FooterState::Result);
+ assert(footerState(true,true,false,false,true,1000,1000)==FooterState::LinkLost);
+ assert(footerState(true,true,true,false,false,1000,1000)==FooterState::Calibration);
+ assert(!appSourceStale(true,true,true,20,UINT32_MAX-20));assert(appSourceStale(true,true,true,16001,UINT32_MAX-20));
  Calibration cal;
  const Point raw[3]={{3500,500},{400,850},{1900,3450}};
  const Point screen[3]={{24,66},{294,66},{160,205}};
