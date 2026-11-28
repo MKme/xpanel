@@ -45,8 +45,10 @@ useEffect(() => unlocked ? startPanels() : undefined, [unlocked])
 Add `panels` to the existing navigation-key type and registry:
 
 ~~~ts
-{ key: 'panels', label: 'Panels', path: '/panels', icon: 'CPU' }
+{ key: 'panels', label: 'XPanel', path: '/panels', icon: 'CPU' }
 ~~~
+
+Expose the stable `panels` module as **XPanel** in both normal menus. Include `panels` in XTOC's `NAV_SIMPLE_DEFAULT_VISIBLE` and XCOM's Simple preset `keepVisible` set, so selecting Simple does not hide the default display entry. Keep explicit customized visibility choices intact; retain the `/panels` route, `#panels` link and saved settings.
 
 Add `panels` to `xtoc_open_view`'s `inputSchema.properties.view.enum` in `public/mcp-tools.json`, matching navigation order. The existing MCP view registry derives `/panels` from that entry. Refresh the bundled connector using the established `node tools/build-mcp-connector.mjs` command from `xtoc-web`, and retain the normal `test:mcp` contracts.
 
@@ -145,7 +147,7 @@ Load these classic scripts **in this order**, after the existing packet, roster,
 <script src="modules/shared/panels/panelsClient.js"></script>
 <script src="modules/shared/panels/panelsContext.js"></script>
 
-<a href="#panels" class="xNavItem" data-module="panels">Panels</a>
+<a href="#panels" class="xNavItem" data-module="panels">XPanel</a>
 ~~~
 
 `panelsPower.js` contains the existing shared Power `automaticPowerAssets` mapping, generated from XTOC's `src/core/power/autoSetup.ts` with the already bundled esbuild. `panelsSources.js` projects real records and executes native actions; `panelsClient.js` owns management, publishing and the command journal; `panelsContext.js` adds source controls and the global display picker.

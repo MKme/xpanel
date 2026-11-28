@@ -16,9 +16,9 @@ XPanel is useful when a full application screen is doing another job. Leave the 
 
 ## Set up a display
 
-Use an XTOC or XCOM build that includes **Panels** on the computer connected to the CYD.
+Open **XPanel** from the main menu in XTOC or XCOM on the computer connected to the CYD. It is included in the default Simple and Expert menus. Earlier versions and screenshots call it **Panels**.
 
-1. Connect the CYD by USB and open **Panels**.
+1. Connect the CYD by USB and open **XPanel**.
 2. Select the detected USB device. Keep **Auto** for the board profile; the included firmware supports the classic 2.8-inch ILI9341 CYD and the ST7789 revision. An explicit profile is available in advanced setup.
 3. Choose a name and role, enter the **2.4 GHz Wi-Fi** network and password on the host PC's LAN (the PC can use Ethernet or Wi-Fi), then select **Set up display** in XTOC or **Install and connect panel** in XCOM. The app includes the firmware and installer, saves the original flash before replacing firmware, and supplies the display's connection settings.
 4. On first touch, follow the three calibration targets if the display needs calibration. When the app shows its color check, compare red, green, blue, black, white and teal with the physical bars, try an offered correction if needed and choose **Colors look correct**. The app confirms the USB-connected display over its encrypted LAN connection and waits for its saved settings before showing completion.

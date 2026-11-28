@@ -5,8 +5,8 @@
   "files": [
     {
       "path": "modules/panels/panels.js",
-      "sha256": "9f6f4dc5130c1eb4aea7cf69010180d2448406c218b461a9828fd92d535c583e",
-      "size": 37299
+      "sha256": "de4a7469cbdc0875ccc4ebd55b32cf1a4035319cec3a9814b0d662945b4ea7c4",
+      "size": 37314
     },
     {
       "path": "modules/shared/panels/panelsClient.js",
